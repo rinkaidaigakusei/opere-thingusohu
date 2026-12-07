@@ -2,6 +2,10 @@
 tests/fixtures.js
 tests/exam-tests.js
 
+# 自動実行の記録と設定（パスワードを含む）
+auto/logs/
+ses-auto-config.json
+
 # Python
 __pycache__/
 *.pyc

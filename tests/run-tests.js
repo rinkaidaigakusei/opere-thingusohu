@@ -80,7 +80,18 @@ const mplan2 = TE.buildPlan(mm, defs, templates, { confirmations: {} });
 pwStep = lampSteps(mplan2).find((s) => s.templateId === 'lamp-mysql-password');
 eq('入力後: 初期パスワード', [pwStep.inputs[0].text, pwStep.inputs[0].copyable], ['Xy7#tmp', true]);
 eq('入力後: 一括コマンドの欄にも同じ値', lampSteps(mplan2).find((s) => s.templateId === 'lamp-all').inputs[0].text, 'Xy7#tmp');
+eq('rootパスワード変更: 最初と設定後のパスワードを両方コピーできる', pwStep.inputs.map((i) => [i.text, i.copyable]), [['Xy7#tmp', true], ['Abc12@', true]]);
 eq('入力後: set password', pwStep.lines[1].text, "set password for root@localhost = 'Abc12@';");
+
+// mysqld.log の行から初期パスワードを取り出す
+const logLine = '2026-11-19T02:20:10.123456Z 6 [Note] [MY-010454] [Server] A temporary password is generated for root@localhost: Ab3>cd_Ef+g';
+eq('初期パスワード: ログの行から抽出', VM.parseTempPassword(logLine), 'Ab3>cd_Ef+g');
+eq('初期パスワード: 「root@localhost: …」だけでも抽出', VM.parseTempPassword('root@localhost: xY9#k'), 'xY9#k');
+eq('初期パスワード: 行が無ければ null', VM.parseTempPassword('Ab3>cd'), null);
+VM.set(mm, ref.task, ref.key, '[ec2-user@ip ~]$ sudo cat /var/log/mysqld.log | grep root\n' + logLine);
+eq('初期パスワード: 貼り付けで欄に反映', VM.byVar(mm, 'mysql_temp_password').value, 'Ab3>cd_Ef+g');
+VM.set(mm, ref.task, ref.key, 'Plain#pw1');
+eq('初期パスワード: パスワードだけ入れてもOK', VM.byVar(mm, 'mysql_temp_password').value, 'Plain#pw1');
 
 // ------------------------------------------------------------------
 // 接続情報の貼り付け → publicDNS の置き換え
@@ -101,8 +112,84 @@ VM.set(mm2, mm2.server, 'ssh_command', 'ssh -i "a.pem" ec2-user@' + dns);
 eq('ssh 欄に貼ってもDNSが入る', VM.get(mm2, mm2.server, 'public_dns').value, dns);
 const conn = TE.buildPlan(mm2, defs, templates, { confirmations: {} }).sections[0].steps.find((s) => s.templateId === 'aws-connect');
 eq('接続ステップは貼り付け欄1つ（個別の入力欄なし）', [conn.connectPaste, conn.vars.length], [true, 0]);
+const pmaPlan = TE.buildPlan(mm, defs, templates, { confirmations: {} });
+const pmaSteps = pmaPlan.sections.find((s) => s.type === 'lamp').steps;
+eq('phpMyAdmin を開くボタン（インストール・パスワード変更）', ['lamp-phpmyadmin', 'lamp-mysql-password'].map((id) => pmaSteps.find((s) => s.templateId === id).checkUrl.text), ['http://' + dns + '/phpMyAdmin/', 'http://' + dns + '/phpMyAdmin/']);
+eq('phpMyAdmin のログイン情報', pmaSteps.find((s) => s.templateId === 'lamp-phpmyadmin').reference.map((r) => r.text), ['root', 'Abc12@']);
+eq('WordPressのDB作成にも phpMyAdmin ボタン', pmaPlan.sections.find((s) => s.uid === 't3').steps.find((s) => s.templateId === 'wp-db').checkUrl.text, 'http://' + dns + '/phpMyAdmin/');
+// 先生のブログの手順（ユーザー確認・index ファイル作成）
+const udSteps = pmaPlan.sections.find((s) => s.uid === 't2').steps;
+eq('ユーザー確認 cat /etc/passwd', udSteps.find((s) => s.templateId === 'ud-check-user').lines[0].text, 'cat /etc/passwd');
+eq('ファイル名が未入力なら vi はコピー不可', udSteps.find((s) => s.templateId === 'ud-index').lines[0].copyable, false);
+eq('作ったページを開くボタン', udSteps.find((s) => s.templateId === 'ud-index').checkUrl.text, 'http://' + dns + '/~taro/');
+VM.set(mm, mm.tasks[1], 'index_file_name', 'index.php');
+VM.set(mm, mm.tasks[1], 'index_file_content', 'Hello\n<?php phpinfo();?>');
+const udIdx = TE.buildPlan(mm, defs, templates, { confirmations: {} }).sections.find((s) => s.uid === 't2').steps.find((s) => s.templateId === 'ud-index');
+eq('vi index.php', [udIdx.lines[0].text, udIdx.title], ['vi index.php', 'index.php の作成']);
+eq('ファイル内容（2行）', udIdx.fileContent.text, 'Hello\n<?php phpinfo();?>');
+eq('ファイル内容の入力欄は複数行', udIdx.vars.find((v) => v.var === 'index_file_content').multiline, true);
+eq('index ステップは未登録ではない', udIdx.unregistered, false);
 VM.set(mm, mm.tasks[0], 'phpmyadmin_url', 'http://publicDNS/phpMyAdmin/');
 eq('URLの publicDNS を置換', mv('phpmyadmin_url').value, 'http://' + dns + '/phpMyAdmin/');
+
+// ------------------------------------------------------------------
+// Basic認証（先生のブログの手順）
+// ------------------------------------------------------------------
+console.log('■ Basic認証');
+const bm = VM.build(Parser.createManual([{ type: 'userdir' }, { type: 'basic' }], defs), defs);
+const bt = bm.tasks[1];
+[['owner', 'taro'], ['parent_dir', 'www'], ['dir', 'security'], ['id', 'member01'], ['password', 'Pw12@']].forEach(([k, v]) => VM.set(bm, bt, k, v));
+const bsec = TE.buildPlan(bm, defs, templates, { confirmations: {} }).sections.find((s) => s.type === 'basic');
+const bstep = (id) => bsec.steps.find((s) => s.templateId === id);
+eq('Basic認証は未登録ではない', bsec.unregistered, false);
+eq('htpasswd（&& で連結、IDはBasic認証ID）', bstep('basic-htpasswd').lines[0].text, 'cd /etc/httpd/conf&&sudo touch .htpasswd&&ls -la&&sudo htpasswd -c .htpasswd member01');
+eq('htpasswd のパスワード', bstep('basic-htpasswd').inputs[0].text, 'Pw12@');
+eq('httpd.conf の Directory', bstep('basic-httpdconf').fileContent.text.split('\n')[0], '<Directory "/home/*/www/security">');
+eq('ページ作成（&& で連結）', bstep('basic-page').lines[0].text, 'cd www/&&mkdir security&&cd security&&vi secure.html');
+eq('su は持ち主', bstep('basic-su').lines[0].text, 'su - taro');
+eq('DirectoryIndex: exit → vi +33 && 再起動', bstep('basic-noindex').lines.map((l) => l.text), ['exit', 'sudo vi +33 /etc/httpd/conf.d/userdir.conf&&sudo systemctl restart httpd.service']);
+eq('DirectoryIndex: 確認URL', bstep('basic-noindex').checkUrl.text, 'http://publicDNS/~taro/security/');
+
+// ------------------------------------------------------------------
+// WordPress・Jupyter（先生のブログの追加分）
+// ------------------------------------------------------------------
+console.log('■ WordPress・Jupyter');
+const wj = VM.build(Parser.createManual([{ type: 'lamp' }, { type: 'userdir' }, { type: 'wordpress' }, { type: 'jupyter' }], defs), defs);
+VM.set(wj, wj.server, 'public_dns', dns);
+VM.set(wj, wj.tasks[1], 'user', 'taro');
+VM.set(wj, wj.tasks[2], 'user', 'taro');
+VM.set(wj, wj.tasks[2], 'install_dir', '/home/taro/www/');
+VM.set(wj, wj.tasks[2], 'db_name', 'wordpress');
+VM.set(wj, wj.tasks[3], 'port', '8888');
+VM.set(wj, wj.tasks[3], 'password', 'Jp12@');
+const wjPlan = TE.buildPlan(wj, defs, templates, { confirmations: {} });
+const wpIds = wjPlan.sections.find((s) => s.uid === 't3').steps.map((s) => s.templateId);
+eq('WordPress: ダウンロード → ブラウザでDB情報 → wp-config の順', wpIds.slice(wpIds.indexOf('wp-download'), wpIds.indexOf('wp-download') + 3), ['wp-download', 'wp-browser-setup', 'wp-config']);
+const wbs = wjPlan.sections.find((s) => s.uid === 't3').steps.find((s) => s.templateId === 'wp-browser-setup');
+eq('WordPressを開くボタン', wbs.checkUrl.text, 'http://' + dns + '/~taro/wordpress/');
+eq('DB情報（DB名・root）', wbs.reference.slice(0, 2).map((r) => r.text), ['wordpress', 'root']);
+const jpSteps = wjPlan.sections.find((s) => s.type === 'jupyter').steps;
+eq('Jupyterを開くボタン', jpSteps.find((s) => s.templateId === 'jp-start').checkUrl.text, 'http://' + dns + ':8888/tree');
+const jstop = jpSteps.find((s) => s.templateId === 'jp-stop');
+eq('止め方: lsof -i', jstop.lines[0].text, 'lsof -i');
+eq('止め方: PID 未入力の kill はコピー不可', jstop.lines[1].copyable, false);
+VM.set(wj, wj.tasks[3], 'pid', '31849');
+eq('止め方: PID を入れると kill -9 がコピーできる', TE.buildPlan(wj, defs, templates, { confirmations: {} }).sections.find((s) => s.type === 'jupyter').steps.find((s) => s.templateId === 'jp-stop').lines[1].text, 'kill -9 31849');
+
+// ------------------------------------------------------------------
+// インスタンスの自動起動（CloudShell）
+// ------------------------------------------------------------------
+console.log('■ インスタンスの自動起動');
+const al = VM.build(Parser.createManual([{ type: 'lamp' }], defs), defs);
+[['server_name', 'Sample01'], ['key_pair_name', 'Sample01'], ['instance_type', 't2.small'], ['storage', '30GB'], ['ports', 'HTTP, HTTPS, 8888']].forEach(([k, v]) => VM.set(al, al.server, k, v));
+eq('ストレージの数字', VM.byVar(al, 'storage_gb').value, '30');
+eq('ポート番号（22 を追加）', VM.byVar(al, 'ports_tcp').value, '22 80 443 8888');
+const launch = TE.buildPlan(al, defs, templates, { confirmations: {} }).sections[0].steps.find((s) => s.templateId === 'aws-auto-launch');
+eq('起動コマンドに値が入る', launch.lines[0].text.includes("NAME='Sample01'; KEY='Sample01'; TYPE='t2.small'; SIZE='30'; PORTS='22 80 443 8888'"), true);
+eq('起動コマンドはコピーできる', launch.lines[0].copyable, true);
+eq('note との比較は出さない', launch.lines[0].changed, false);
+const al2 = VM.build(Parser.createManual([{ type: 'lamp' }], defs), defs);
+eq('値が無いと起動コマンドはコピー不可', TE.buildPlan(al2, defs, templates, { confirmations: {} }).sections[0].steps.find((s) => s.templateId === 'aws-auto-launch').lines[0].copyable, false);
 
 // ------------------------------------------------------------------
 // AIで文字起こしした文（架空の問題）。プロンプトどおりの形と、Markdown で返ってきた形

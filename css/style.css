@@ -33,7 +33,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 /* ヘッダ */
 .app-header {
   position: sticky; top: 0; z-index: 10;
-  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
   padding: 10px 20px; background: #182033; color: #fff;
 }
 .brand { font-weight: 700; font-size: 17px; }
@@ -267,6 +267,16 @@ h3 small { font-size: 13px; font-weight: 400; }
 .ptable .pbar { width: 35%; }
 .undone { padding-left: 20px; margin: 0; }
 
+/* 自動実行に渡す */
+.auto-panel { background: #f7f5ff; border: 1px solid #ddd4fb; border-radius: var(--radius); padding: 8px 14px; margin: 0 0 12px; }
+.auto-panel > summary { cursor: pointer; font-weight: 600; }
+.auto-panel p { margin: 6px 0; }
+.auto-panel .var-editor { background: #fff; }
+.auto-actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.auto-checks { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; }
+.auto-check { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; cursor: pointer; }
+.auto-check input { width: 17px; height: 17px; }
+
 /* 確認URL・操作ガイド */
 .check-url { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .check-url a.btn { text-decoration: none; }
@@ -297,6 +307,7 @@ h3 small { font-size: 13px; font-weight: 400; }
 .conn-cmds .cmd-row { margin: 4px 0; }
 .conn-cmds p { margin: 2px 0 0; }
 a.ext { color: var(--primary); word-break: break-all; }
+a.open-link { display: inline-block; font-weight: 600; font-size: 13px; margin-bottom: 2px; }
 a.ext::after { content: " ↗"; font-size: 11px; }
 .url-pending { color: var(--muted); border-bottom: 1px dashed #b8c0cc; }
 
@@ -309,9 +320,11 @@ a.ext::after { content: " ↗"; font-size: 11px; }
 .var-label small { display: block; font-family: var(--mono); color: var(--muted); font-size: 11px; }
 .var-input { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .var-hint { font-size: 12px; color: #14532d; }
+.var-copy { align-self: flex-start; padding: 5px 10px; min-width: 0; }
 .var-row input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; font-family: var(--mono); font-size: 14px; }
-.var-row.st-unset input { border-color: #f1b8b2; background: #fffafa; }
-.var-row.st-review input { border-color: #f3d29a; background: #fffdf6; }
+.var-row textarea { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; font-family: var(--mono); font-size: 14px; resize: vertical; }
+.var-row.st-unset input, .var-row.st-unset textarea { border-color: #f1b8b2; background: #fffafa; }
+.var-row.st-review input, .var-row.st-review textarea { border-color: #f3d29a; background: #fffdf6; }
 
 .connect-paste input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: 14px; }
 .connect-result { margin-top: 6px; font-size: 13px; color: var(--ok); }
@@ -322,6 +335,10 @@ a.ext::after { content: " ↗"; font-size: 11px; }
   margin-left: auto; background: #2c3854; color: #fff; border: 1px solid #4a5672; border-radius: 6px; padding: 5px 12px;
 }
 .memo-toggle:hover { background: #36446a; }
+.header-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.header-actions .memo-toggle { margin-left: 0; white-space: nowrap; }
+.save-status { font-size: 12px; color: #aab4c8; white-space: nowrap; }
+.save-card { margin-top: 14px; }
 .memo-count { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: #fff; color: #182033; font-size: 12px; text-align: center; }
 .memo-panel {
   position: fixed; top: 52px; right: 0; bottom: 0; width: 360px; z-index: 20;

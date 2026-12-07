@@ -1,0 +1,72 @@
+2026 年度 サーバ構築演習 模擬試験 2 回目 (LAMP 環境構築から Jupyter 環境構築まで)
+試験時間:75 分
+以下の条件でサーバを構築し、演習を行いなさい
+新規サーバ起動設定情報
+サーバ名 Mogi02
+マシンイメージ Amazon Linux 2023 AMI（アーキテクチャ変更なし）
+インスタンスタイプ t2.small を推奨
+ストレージ容量 30GB
+キーペア 新規発行
+キーペア名:Mogi02
+ネットワーク設定 HTTP, HTTPS を許可、8888 を開放
+・サーバを設定するとき全てのパスワードは、「Mogi1202@」とする
+・必ず動作確認してから投稿すること（連投しないこと）
+課題 1: LAMP 環境の構築(50 点)
+LAMP 環境を構築し、phpMyAdmin のログイン URL を投稿しなさい。
+・root で指定されたパスワードでログインできるかを確認します
+・投稿 URL は、「http://publicDNS/phpMyAdmin/」となる。
+課題 2 : ユーザディレクトリの解放(25 点)
+新規でユーザを作成し、ユーザディレクトリを解放しなさい。
+作成するユーザ名は「example」、パスワードは「Mogi1202@」とする。
+公開ディレクトリは「www」とし、新規作成したユーザの公開フォルダ内に index.html
+を作成しなさい。index.html の内容は、以下のとおりとします。
+Hello 学籍番号
+・投稿 URL は、「http://publicDNS/~example/」となる。
+課題 3 : Basic 認証(25 点)
+ユーザ「example」のホームディレクトリ内にある「www」ディレクトリの中に、「test」と
+いうディレクトリを作成しなさい。
+この「test」ディレクトリに対して、Basic 認証を設定しなさい。認証に使用する ID は
+「user01」、パスワードは「Mogi1202@」とする。また、DirectoryIndex が表示されないよ
+うに設定しなさい。設定後、この「test」ディレクトリにアクセスするための URL を投稿
+しなさい。
+・投稿 URL は、「http://publicDNS/~example/test/」となる。
+課題 4 : WordPress の構築(50 点)
+LAMP 環境を構築後、以下の内容で WordPress を構築しなさい。
+・WordPress を公開するユーザ名:example
+・WordPress 用のデータベース名:wpexample (MySQL に作成する)
+照合順序 : utf8mb4_general_ci
+・WordPress 設置ディレクトリ:/home/example/www/ に設置すること
+・WordPress に関する設定
+サイトのタイトル 学籍番号
+ユーザ名 学籍番号
+メールアドレス 学校の自分のメールアドレス
+検索エンジンでの表示 チェック入れる（表示しない）
+・投稿内容
+タイトル:「Test 9425XXX」(日本語はアクセスできない可能性あり)
+画像:自由な画像(容量制限に注意)
+投稿:外部公開した投稿内容がアクセスできる URL
+(投稿 URL は、http://publicDNS/~example/wordpress/xxxxxxxxxxxxxx)
+課題 5 : Jupyter 環境の構築(25 点)
+Jupyter 環境の構築以下の内容で構築しなさい
+Jupyter 環境を設置するユーザ example
+Jupyter にログインするパスワード Mogi1202@
+Jupyter にアクセスするポート 8888
+・Jupyter ファイルを作成し、簡単な Python プログラムを実行しておくこと
+・投稿 URL は、「http://publicDNS:8888」 となる
+課題 6 :早くできてしまった人向けに(加点問題)
+LAMP 環境を構築後、以下の内容で WordPress を構築しなさい。
+・WordPress を公開するユーザ名:ec2-user
+・WordPress 用のデータベース名:wpec2user (MySQL に作成する)
+照合順序 : utf8mb4_general_ci
+・WordPress 設置ディレクトリ:/home/ec2-user/www/ に設置すること
+・WordPress に関する設定
+サイトのタイトル ec2-user
+ユーザ名 ec2-user
+メールアドレス 学校の自分のメールアドレス
+検索エンジンでの表示 チェック入れる（表示しない）
+・投稿内容
+タイトル:「Test ec2-user」(日本語はアクセスできない可能性あり)
+画像:自由な画像(容量制限に注意)
+投稿:外部公開した投稿内容がアクセスできる URL
+(投稿 URL は、http://publicDNS/~ec2-user/wordpress/xxxxxxxxxxxxxx)
+以上

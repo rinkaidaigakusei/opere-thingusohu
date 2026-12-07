@@ -3,30 +3,163 @@
   "description": "サーバ起動設定（AWSコンソールでの手作業）。コマンドは無く、問題文の設定値をチェックリストとして表示する。",
   "templates": [
     {
+      "id": "aws-auto-launch",
+      "title": "【自動】CloudShell でインスタンスを起動",
+      "kind": "bulk",
+      "modes": [
+        "bulk",
+        "staged"
+      ],
+      "optional": true,
+      "runAs": "CloudShell（AWSのブラウザ上のターミナル）",
+      "workdir": "~（CloudShell）",
+      "lines": [
+        {
+          "original": "cat > launch-ec2.sh <<'EOF'\n#!/bin/bash\n# Server Exam Support: EC2 インスタンスを起動する（CloudShell で実行）\nNAME='{{server_name}}'; KEY='{{key_pair_name}}'; TYPE='{{instance_type}}'; SIZE='{{storage_gb}}'; PORTS='{{ports_tcp}}'\nset -e\necho \"[1/5] Amazon Linux 2023 の最新のイメージを探しています...\"\nAMI=$(aws ec2 describe-images --owners amazon --filters 'Name=name,Values=al2023-ami-2023*-kernel-*-x86_64' 'Name=state,Values=available' --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text)\necho \"      $AMI\"\necho \"[2/5] キーペア $KEY を作っています...\"\nif aws ec2 describe-key-pairs --key-names \"$KEY\" >/dev/null 2>&1; then\n  echo \"      もうあります（.pem は最初に作ったときのものを使ってください）\"\nelse\n  aws ec2 create-key-pair --key-name \"$KEY\" --key-type rsa --key-format pem --query KeyMaterial --output text > \"$KEY.pem\"\n  chmod 400 \"$KEY.pem\"\n  echo \"      $HOME/$KEY.pem に保存しました\"\nfi\necho \"[3/5] セキュリティグループ（ポート $PORTS）を準備しています...\"\nSG=$(aws ec2 describe-security-groups --filters \"Name=group-name,Values=$KEY-sg\" --query 'SecurityGroups[0].GroupId' --output text)\nif [ \"$SG\" = \"None\" ] || [ -z \"$SG\" ]; then\n  SG=$(aws ec2 create-security-group --group-name \"$KEY-sg\" --description \"Server Exam Support\" --query GroupId --output text)\n  for P in $PORTS; do aws ec2 authorize-security-group-ingress --group-id \"$SG\" --protocol tcp --port \"$P\" --cidr 0.0.0.0/0 >/dev/null; done\nfi\necho \"      $SG\"\necho \"[4/5] インスタンス $NAME（$TYPE・${SIZE}GB）を起動しています...\"\nID=$(aws ec2 run-instances --image-id \"$AMI\" --instance-type \"$TYPE\" --key-name \"$KEY\" --security-group-ids \"$SG\" --block-device-mappings \"DeviceName=/dev/xvda,Ebs={VolumeSize=$SIZE,VolumeType=gp3}\" --tag-specifications \"ResourceType=instance,Tags=[{Key=Name,Value=$NAME}]\" --query 'Instances[0].InstanceId' --output text)\necho \"      $ID\"\necho \"[5/5] 実行中になるまで待っています（1〜2分）...\"\naws ec2 wait instance-running --instance-ids \"$ID\"\nDNS=$(aws ec2 describe-instances --instance-ids \"$ID\" --query 'Reservations[0].Instances[0].PublicDnsName' --output text)\necho\necho \"完了しました。次の2行をコピーして、ツールの「接続先」に貼ってください\"\necho \"chmod 400 \\\"$KEY.pem\\\"\"\necho \"ssh -i \\\"$KEY.pem\\\" ec2-user@$DNS\"\necho\necho \"（PC の自動実行で使うときは、CloudShell の「アクション」→「ファイルのダウンロード」で $KEY.pem をダウンロードしてください）\"\nEOF\nbash launch-ec2.sh",
+          "template": "cat > launch-ec2.sh <<'EOF'\n#!/bin/bash\n# Server Exam Support: EC2 インスタンスを起動する（CloudShell で実行）\nNAME='{{server_name}}'; KEY='{{key_pair_name}}'; TYPE='{{instance_type}}'; SIZE='{{storage_gb}}'; PORTS='{{ports_tcp}}'\nset -e\necho \"[1/5] Amazon Linux 2023 の最新のイメージを探しています...\"\nAMI=$(aws ec2 describe-images --owners amazon --filters 'Name=name,Values=al2023-ami-2023*-kernel-*-x86_64' 'Name=state,Values=available' --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text)\necho \"      $AMI\"\necho \"[2/5] キーペア $KEY を作っています...\"\nif aws ec2 describe-key-pairs --key-names \"$KEY\" >/dev/null 2>&1; then\n  echo \"      もうあります（.pem は最初に作ったときのものを使ってください）\"\nelse\n  aws ec2 create-key-pair --key-name \"$KEY\" --key-type rsa --key-format pem --query KeyMaterial --output text > \"$KEY.pem\"\n  chmod 400 \"$KEY.pem\"\n  echo \"      $HOME/$KEY.pem に保存しました\"\nfi\necho \"[3/5] セキュリティグループ（ポート $PORTS）を準備しています...\"\nSG=$(aws ec2 describe-security-groups --filters \"Name=group-name,Values=$KEY-sg\" --query 'SecurityGroups[0].GroupId' --output text)\nif [ \"$SG\" = \"None\" ] || [ -z \"$SG\" ]; then\n  SG=$(aws ec2 create-security-group --group-name \"$KEY-sg\" --description \"Server Exam Support\" --query GroupId --output text)\n  for P in $PORTS; do aws ec2 authorize-security-group-ingress --group-id \"$SG\" --protocol tcp --port \"$P\" --cidr 0.0.0.0/0 >/dev/null; done\nfi\necho \"      $SG\"\necho \"[4/5] インスタンス $NAME（$TYPE・${SIZE}GB）を起動しています...\"\nID=$(aws ec2 run-instances --image-id \"$AMI\" --instance-type \"$TYPE\" --key-name \"$KEY\" --security-group-ids \"$SG\" --block-device-mappings \"DeviceName=/dev/xvda,Ebs={VolumeSize=$SIZE,VolumeType=gp3}\" --tag-specifications \"ResourceType=instance,Tags=[{Key=Name,Value=$NAME}]\" --query 'Instances[0].InstanceId' --output text)\necho \"      $ID\"\necho \"[5/5] 実行中になるまで待っています（1〜2分）...\"\naws ec2 wait instance-running --instance-ids \"$ID\"\nDNS=$(aws ec2 describe-instances --instance-ids \"$ID\" --query 'Reservations[0].Instances[0].PublicDnsName' --output text)\necho\necho \"完了しました。次の2行をコピーして、ツールの「接続先」に貼ってください\"\necho \"chmod 400 \\\"$KEY.pem\\\"\"\necho \"ssh -i \\\"$KEY.pem\\\" ec2-user@$DNS\"\necho\necho \"（PC の自動実行で使うときは、CloudShell の「アクション」→「ファイルのダウンロード」で $KEY.pem をダウンロードしてください）\"\nEOF\nbash launch-ec2.sh",
+          "noCompare": true,
+          "note": "全部まとめてコピーして CloudShell に1回貼る"
+        }
+      ],
+      "variables": {},
+      "prerequisites": "AWS にログインして、画面左下の「CloudShell」を開いていること",
+      "notes": [
+        "これを使ったときは、次の「EC2インスタンスの起動設定」（手動）はやらなくてOK",
+        "Amazon Linux 2023・{{instance_type}}・ストレージ {{storage_gb}}GB・ポート {{ports_tcp}} で起動し、名前とキーペア名は {{server_name}} / {{key_pair_name}} にします",
+        "キーペアの .pem は CloudShell の中（ホーム）に保存されます。もう一度実行しても、作ってあるキーペア・セキュリティグループはそのまま使います（インスタンスは毎回新しく起動されるので、2回目は不要なら実行しない）",
+        "最後に出る chmod と ssh の2行を、手順書上部の「接続先」に貼るとパブリックDNSが入ります",
+        "授業のAWS環境で使えない命令があるとエラーで止まります。そのときは手動の起動設定で進めてください"
+      ],
+      "verify": "「完了しました」と ssh の行が出ること。EC2 のインスタンス一覧で {{server_name}} が「実行中」になっていること",
+      "source": "このアプリ（AWS CLI。noteの「インスタンスを起動する」の設定を自動化。ユーザーの依頼で追加）",
+      "history": [
+        {
+          "date": "2026-11-23",
+          "change": "ユーザーの依頼で、インスタンス起動の自動化（CloudShell に貼るコマンド）を追加"
+        },
+        {
+          "date": "2026-11-23",
+          "change": "セキュリティグループ名をキーペア名から作るように変更（AWSの名前に日本語が使えないため）"
+        }
+      ],
+      "reference": [
+        {
+          "label": "名前（サーバ名）",
+          "value": "{{server_name}}"
+        },
+        {
+          "label": "キーペア名",
+          "value": "{{key_pair_name}}"
+        },
+        {
+          "label": "インスタンスタイプ",
+          "value": "{{instance_type}}"
+        },
+        {
+          "label": "ストレージ容量",
+          "value": "{{storage}}"
+        },
+        {
+          "label": "ネットワーク設定",
+          "value": "{{ports}}"
+        }
+      ]
+    },
+    {
       "id": "aws-launch",
       "title": "EC2インスタンスの起動設定",
       "kind": "checklist",
-      "modes": ["bulk", "staged"],
+      "modes": [
+        "bulk",
+        "staged"
+      ],
       "runAs": "AWSマネジメントコンソール（ブラウザ）",
       "workdir": "-",
       "lines": [],
       "reference": [
-        { "label": "サーバ名", "value": "{{server_name}}" },
-        { "label": "マシンイメージ", "value": "{{machine_image}}" },
-        { "label": "インスタンスタイプ", "value": "{{instance_type}}" },
-        { "label": "ストレージ容量", "value": "{{storage}}" },
-        { "label": "キーペア名", "value": "{{key_pair_name}}" },
-        { "label": "ネットワーク設定", "value": "{{ports}}" }
+        {
+          "label": "サーバ名",
+          "value": "{{server_name}}"
+        },
+        {
+          "label": "マシンイメージ",
+          "value": "{{machine_image}}"
+        },
+        {
+          "label": "インスタンスタイプ",
+          "value": "{{instance_type}}"
+        },
+        {
+          "label": "ストレージ容量",
+          "value": "{{storage}}"
+        },
+        {
+          "label": "キーペア名",
+          "value": "{{key_pair_name}}"
+        },
+        {
+          "label": "ネットワーク設定",
+          "value": "{{ports}}"
+        }
       ],
       "guide": [
-        { "text": "「インスタンスを起動」画面の上から順に、名前に {{server_name}}、インスタンスタイプは {{instance_type}} を選ぶ", "practice": { "level": "free", "text": "名前もインスタンスタイプも何でもいい" } },
-        { "text": "マシンイメージ（AMI）は {{machine_image}} を選ぶ", "practice": { "level": "must", "text": "手順書のコマンドは Amazon Linux 2023 用なので、これは変えない" } },
-        { "text": "キーペア：「新しいキーペアの作成」を押し、キーペア名に {{key_pair_name}} を入力（タイピングミスに注意！）。タイプは RSA、形式は .pem のまま「キーペアを作成」→ .pem ファイルがダウンロードされる（接続に必要なので消さない）", "img": "img/aws-keypair.png", "practice": { "level": "must", "text": "キーペアは作る（名前は何でもいい）。接続に必要" } },
-        { "text": "ネットワーク設定：「SSH トラフィックを許可」「HTTPS トラフィックを許可」「HTTP トラフィックを許可」の3つにチェックを入れる", "img": "img/aws-network.png", "practice": { "level": "must", "text": "SSH は接続、HTTP はWebページの確認に必要" } },
-        { "text": "8888番ポート：ネットワーク設定の「編集」→ 下の「セキュリティグループルールを追加」。タイプは「カスタム TCP」、ポート範囲に 8888 を入力。※この写真のように「ソース」が空のままではダメ", "img": "img/aws-sg-8888-empty.png", "practice": { "level": "must", "text": "Jupyter Notebook を使うためにやっておく" } },
-        { "text": "「ソース」の欄に 0.0.0.0/0 と入力して選ぶ（ソースタイプを「Anywhere-IPv4」にしても同じ）。下に「0.0.0.0/0」が出て、見出しが（TCP, 8888, 0.0.0.0/0）になればOK", "img": "img/aws-sg-8888-ok.png", "practice": { "level": "must", "text": "Jupyter Notebook を使うためにやっておく" } },
-        { "text": "ストレージを設定：最初は 8 になっているので 30 に書き換える（gp3 のままでOK）。必ず「インスタンスを起動」を押す前に！", "img": "img/aws-storage-30.png", "practice": { "level": "must", "text": "Jupyter Notebook は容量が少ないと動かないのでやっておく" } },
-        { "text": "右側の「インスタンスを起動」を押す → インスタンス一覧で状態が「実行中（running）」になるまで待つ" }
+        {
+          "text": "「インスタンスを起動」画面の上から順に、名前に {{server_name}}、インスタンスタイプは {{instance_type}} を選ぶ",
+          "practice": {
+            "level": "free",
+            "text": "名前もインスタンスタイプも何でもいい"
+          }
+        },
+        {
+          "text": "マシンイメージ（AMI）は {{machine_image}} を選ぶ",
+          "practice": {
+            "level": "must",
+            "text": "手順書のコマンドは Amazon Linux 2023 用なので、これは変えない"
+          }
+        },
+        {
+          "text": "キーペア：「新しいキーペアの作成」を押し、キーペア名に {{key_pair_name}} を入力（タイピングミスに注意！）。タイプは RSA、形式は .pem のまま「キーペアを作成」→ .pem ファイルがダウンロードされる（接続に必要なので消さない）",
+          "img": "img/aws-keypair.png",
+          "practice": {
+            "level": "must",
+            "text": "キーペアは作る（名前は何でもいい）。接続に必要"
+          }
+        },
+        {
+          "text": "ネットワーク設定：「SSH トラフィックを許可」「HTTPS トラフィックを許可」「HTTP トラフィックを許可」の3つにチェックを入れる",
+          "img": "img/aws-network.png",
+          "practice": {
+            "level": "must",
+            "text": "SSH は接続、HTTP はWebページの確認に必要"
+          }
+        },
+        {
+          "text": "8888番ポート：ネットワーク設定の「編集」→ 下の「セキュリティグループルールを追加」。タイプは「カスタム TCP」、ポート範囲に 8888 を入力。※この写真のように「ソース」が空のままではダメ",
+          "img": "img/aws-sg-8888-empty.png",
+          "practice": {
+            "level": "must",
+            "text": "Jupyter Notebook を使うためにやっておく"
+          }
+        },
+        {
+          "text": "「ソース」の欄に 0.0.0.0/0 と入力して選ぶ（ソースタイプを「Anywhere-IPv4」にしても同じ）。下に「0.0.0.0/0」が出て、見出しが（TCP, 8888, 0.0.0.0/0）になればOK",
+          "img": "img/aws-sg-8888-ok.png",
+          "practice": {
+            "level": "must",
+            "text": "Jupyter Notebook を使うためにやっておく"
+          }
+        },
+        {
+          "text": "ストレージを設定：最初は 8 になっているので 30 に書き換える（gp3 のままでOK）。必ず「インスタンスを起動」を押す前に！",
+          "img": "img/aws-storage-30.png",
+          "practice": {
+            "level": "must",
+            "text": "Jupyter Notebook は容量が少ないと動かないのでやっておく"
+          }
+        },
+        {
+          "text": "右側の「インスタンスを起動」を押す → インスタンス一覧で状態が「実行中（running）」になるまで待つ"
+        }
       ],
       "practiceHideVars": true,
       "practiceNote": "名前・インスタンスタイプ・キーペア名は何でもOK。ただし Jupyter Notebook のための 8888番ポートとストレージ30GiB、マシンイメージ（Amazon Linux 2023）はやっておきましょう。",
@@ -42,36 +175,79 @@
       "verify": "インスタンスの状態が「実行中（running）」になること",
       "source": "note: インスタンスの起動",
       "history": [
-        { "date": "2026-11-17", "change": "初期登録（設定値の表示のみ）" },
-        { "date": "2026-11-18", "change": "キーペア・ネットワーク・8888番ポート・ストレージの操作ガイド（写真）を追加" },
-        { "date": "2026-11-18", "change": "接続の説明は「インスタンスに接続」ステップへ移動" },
-        { "date": "2026-11-18", "change": "授業の課題・練習用に「課題なら自由／課題でもやる」の印を追加" }
+        {
+          "date": "2026-11-17",
+          "change": "初期登録（設定値の表示のみ）"
+        },
+        {
+          "date": "2026-11-18",
+          "change": "キーペア・ネットワーク・8888番ポート・ストレージの操作ガイド（写真）を追加"
+        },
+        {
+          "date": "2026-11-18",
+          "change": "接続の説明は「インスタンスに接続」ステップへ移動"
+        },
+        {
+          "date": "2026-11-18",
+          "change": "授業の課題・練習用に「課題なら自由／課題でもやる」の印を追加"
+        }
       ]
     },
     {
       "id": "aws-connect",
       "title": "インスタンスに接続（CloudShell）",
       "kind": "checklist",
-      "modes": ["bulk", "staged"],
+      "modes": [
+        "bulk",
+        "staged"
+      ],
       "runAs": "CloudShell（AWSのブラウザ上のターミナル）",
       "workdir": "~",
       "lines": [],
       "connectPaste": true,
       "hideVars": true,
       "guide": [
-        { "text": "AWSの画面の左下にある「CloudShell」を押して開く（下に黒いターミナルが出る）", "img": "img/aws-instance-list.png" },
-        { "text": "CloudShell の右上の「アクション」→「ファイルのアップロード」→ インスタンス作成時にダウンロードした {{key_pair_name}}.pem を選んでアップロードする" },
-        { "text": "EC2 の「インスタンス」一覧で、今回起動したインスタンス（名前 {{server_name}}）の「インスタンス ID」（i-から始まる青い文字）をクリックする" },
-        { "text": "インスタンス概要の画面で、右上の「接続」をクリックする", "img": "img/aws-instance-detail.png" },
-        { "text": "「SSH クライアント」タブの「接続方法」に出ている chmod の行と ssh の行を、右のコピーボタンでコピーして、CloudShell に貼り付けて Enter（1行ずつ）", "img": "img/aws-connect-ssh.png" },
-        { "text": "初めて接続するときは「Are you sure you want to continue connecting (yes/no/[fingerprint])?」と聞かれるので yes と入力して Enter" },
-        { "text": "Amazon Linux 2023 の絵が出て、プロンプトが [ec2-user@ip-… ~]$ になれば接続完了" },
-        { "text": "実行した ssh の行（chmod の行と一緒でも、ターミナルの表示まるごとでもOK）を、上の「接続コマンドを貼り付け」欄に貼る → パブリックDNSが自動で取り出され、手順書の publicDNS がすべて実際のアドレスになります" }
+        {
+          "text": "AWSの画面の左下にある「CloudShell」を押して開く（下に黒いターミナルが出る）",
+          "img": "img/aws-instance-list.png"
+        },
+        {
+          "text": "CloudShell の右上の「アクション」→「ファイルのアップロード」→ インスタンス作成時にダウンロードした {{key_pair_name}}.pem を選んでアップロードする"
+        },
+        {
+          "text": "EC2 の「インスタンス」一覧で、今回起動したインスタンス（名前 {{server_name}}）の「インスタンス ID」（i-から始まる青い文字）をクリックする"
+        },
+        {
+          "text": "インスタンス概要の画面で、右上の「接続」をクリックする",
+          "img": "img/aws-instance-detail.png"
+        },
+        {
+          "text": "「SSH クライアント」タブの「接続方法」に出ている chmod の行と ssh の行を、右のコピーボタンでコピーして、CloudShell に貼り付けて Enter（1行ずつ）",
+          "img": "img/aws-connect-ssh.png"
+        },
+        {
+          "text": "初めて接続するときは「Are you sure you want to continue connecting (yes/no/[fingerprint])?」と聞かれるので yes と入力して Enter"
+        },
+        {
+          "text": "Amazon Linux 2023 の絵が出て、プロンプトが [ec2-user@ip-… ~]$ になれば接続完了"
+        },
+        {
+          "text": "実行した ssh の行（chmod の行と一緒でも、ターミナルの表示まるごとでもOK）を、上の「接続コマンドを貼り付け」欄に貼る → パブリックDNSが自動で取り出され、手順書の publicDNS がすべて実際のアドレスになります"
+        }
       ],
       "reference": [
-        { "label": "キーの権限設定（AWSの例）", "value": "{{ssh_chmod}}" },
-        { "label": "SSH接続（AWSの例）", "value": "{{ssh_command}}" },
-        { "label": "パブリックDNS", "value": "{{public_dns}}" }
+        {
+          "label": "キーの権限設定（AWSの例）",
+          "value": "{{ssh_chmod}}"
+        },
+        {
+          "label": "SSH接続（AWSの例）",
+          "value": "{{ssh_command}}"
+        },
+        {
+          "label": "パブリックDNS",
+          "value": "{{public_dns}}"
+        }
       ],
       "variables": {},
       "prerequisites": "インスタンスが「実行中」・キーペアの .pem をダウンロード済み",
@@ -82,7 +258,12 @@
       ],
       "verify": "プロンプトが [ec2-user@ip-… ~]$ になること",
       "source": "note: シェルにキーペアを入れてアクセスする",
-      "history": [{ "date": "2026-11-18", "change": "ユーザーの手順と写真をもとに追加（AWSが表示するコマンドを使う。コマンドは作らない）" }]
+      "history": [
+        {
+          "date": "2026-11-18",
+          "change": "ユーザーの手順と写真をもとに追加（AWSが表示するコマンドを使う。コマンドは作らない）"
+        }
+      ]
     }
   ]
 }

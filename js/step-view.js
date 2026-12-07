@@ -43,7 +43,7 @@
       h += '</section>';
     }
     if (step.editInstructions.length) {
-      h += '<section class="step-sec"><h4>編集内容（note記載）</h4><ol class="edit-list">';
+      h += '<section class="step-sec"><h4>編集内容' + (/^note/.test(step.source || '') ? '（note記載）' : '') + '</h4><ol class="edit-list">';
       step.editInstructions.forEach((x) => { h += '<li>' + UI.segments(x) + '</li>'; });
       h += '</ol></section>';
     }

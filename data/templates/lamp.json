@@ -16,13 +16,14 @@
       ],
       "variables": {},
       "prerequisites": "EC2インスタンスにSSH接続済み",
+      "checkUrl": { "label": "phpMyAdmin を開く", "url": "{{site_root}}phpMyAdmin/" },
       "inputs": [
         { "label": "表示された初期パスワード（rootの後ろ）", "value": "{{mysql_temp_password}}", "secret": true }
       ],
       "notes": [
         "多分実行すると動くが、処理に時間がかかる可能性が高いため、少しずつ実行したほうが結果的に良い（note記載）→「段階実行モード」で分割表示できます。",
         "この一括コマンドには phpMyAdmin の tar.gz 削除（sudo rm …）は含まれていません（noteの原文のまま）。",
-        "最後に表示される mysqld.log の root の後ろが初期パスワード。上の欄に入力しておくと次のステップに反映されます。"
+        "最後に表示される mysqld.log の root の後ろが初期パスワード。「…root@localhost: ●●●●」の行をそのまま上の欄に貼ると、パスワードだけ自動で取り出して次のステップに反映します。"
       ],
       "verify": "エラーなく終了し、最後に root の一時パスワードの行が表示されること。{{site_root}} で「It works!」、{{phpmyadmin_url}} でphpMyAdminが開くこと",
       "source": "note: Apache関連の一括コマンド",
@@ -152,7 +153,7 @@
       "inputs": [
         { "label": "表示された初期パスワード（rootの後ろ）", "value": "{{mysql_temp_password}}", "secret": true }
       ],
-      "notes": ["最後に表示される root の後ろが初期パスワード。上の欄に入力しておくと次のステップに反映されます"],
+      "notes": ["最後に表示される root の後ろが初期パスワード。「…root@localhost: ●●●●」の行をそのまま上の欄に貼ると、パスワードだけ自動で取り出して次のステップに反映します"],
       "verify": "mysqld.log の root の行（一時パスワード）が表示されること",
       "source": "note: LAMP環境の構築 > MySQLの導入",
       "history": [{ "date": "2026-11-17", "change": "初期登録（仕様書 8-4 の原文）" }]
@@ -173,7 +174,12 @@
         }
       ],
       "inputs": [
-        { "label": "最初のパスワード入力（初期パスワード）", "value": "{{mysql_temp_password}}", "secret": true }
+        { "label": "① 最初のパスワード（mysql -u root -p で聞かれたら貼る）", "value": "{{mysql_temp_password}}", "secret": true },
+        { "label": "② 設定後のパスワード（次に mysql や phpMyAdmin に入るとき）", "value": "{{mysql_root_password}}", "secret": true }
+      ],
+      "checkUrl": { "label": "phpMyAdmin を開いてログイン確認", "url": "{{site_root}}phpMyAdmin/" },
+      "reference": [
+        { "label": "phpMyAdmin のユーザー名", "value": "root" }
       ],
       "variables": {
         "mysql_root_password": { "noteValue": "LinuxOS99@", "secret": true }
@@ -203,12 +209,20 @@
           ]
         }
       ],
+      "checkUrl": { "label": "phpMyAdmin を開く", "url": "{{site_root}}phpMyAdmin/" },
+      "reference": [
+        { "label": "ログインのユーザー名", "value": "root" },
+        { "label": "ログインのパスワード", "value": "{{mysql_root_password}}", "secret": true }
+      ],
       "variables": {},
       "prerequisites": "MySQL導入済み",
       "notes": ["/phpMyAdmin の M と A は大文字じゃないとアクセスできない（note記載）"],
-      "verify": "{{phpmyadmin_url}} にアクセスし、ユーザー名 root ／ パスワード（テストで決まっているもの）でログインできること",
+      "verify": "{{site_root}}phpMyAdmin/ にアクセスし、ユーザー名 root ／ パスワード（テストで決まっているもの）でログインできること",
       "source": "note: LAMP環境の構築 > phpMyAdminのインストール",
-      "history": [{ "date": "2026-11-17", "change": "初期登録（仕様書 8-5 の原文）" }]
+      "history": [
+        { "date": "2026-11-17", "change": "初期登録（仕様書 8-5 の原文）" },
+        { "date": "2026-11-19", "change": "phpMyAdmin を開くボタンとログイン情報を追加" }
+      ]
     }
   ]
 }

@@ -15,6 +15,7 @@
   function linkify(text) {
     return esc(text).replace(/https?:\/\/[^\s"'<>（）、。]+/g, (u) => {
       if (/publicDNS/.test(u)) return '<span class="url-pending" title="パブリックDNSを入力するとリンクになります">' + u + '</span>';
+      if (/x{6,}/i.test(u)) return '<span class="url-pending" title="問題文の伏せ字（xxxx）の部分は自分のページに合わせてください">' + u + '</span>';
       return '<a href="' + u + '" target="_blank" rel="noopener noreferrer" class="ext">' + u + '</a>';
     });
   }
@@ -107,8 +108,11 @@
     if (!onlyOpen) h += '<div class="var-editor-head">この手順で使う値 <span class="muted small">入力するとすぐ手順書に反映されます</span></div>';
     vars.forEach((v) => {
       h += '<label class="var-row st-' + esc(v.status) + '"><span class="var-label">' + esc(v.label) + (v.secret ? ' 🔒' : '') + '<small>' + esc(v.var) + '</small></span>' +
-        '<span class="var-input"><input type="text" spellcheck="false" autocomplete="off" data-action="edit-var" data-var="' + esc(v.var) + '" data-step="' + esc(step.uid) + '" value="' + esc(v.value) + '" placeholder="' + esc(v.hint || '（未入力）') + '">' +
+        '<span class="var-input">' + (v.multiline
+          ? '<textarea rows="3" spellcheck="false" data-action="edit-var" data-var="' + esc(v.var) + '" data-step="' + esc(step.uid) + '" placeholder="' + esc(v.hint || '（未入力）') + '">' + esc(v.value) + '</textarea>'
+          : '<input type="text" spellcheck="false" autocomplete="off" data-action="edit-var" data-var="' + esc(v.var) + '" data-step="' + esc(step.uid) + '" value="' + esc(v.value) + '" placeholder="' + esc(v.hint || '（未入力）') + '">') +
         (v.modeHint ? '<small class="var-hint">💡 ' + esc(v.modeHint) + '</small>' : '') + '</span>' +
+        (v.value ? '<button class="btn-copy var-copy" data-action="copy" data-copy="' + esc(v.value) + '" title="' + esc(v.label) + 'をコピー">コピー</button>' : '') +
         chip(v.status) + '</label>';
     });
     h += '</div>';
@@ -138,7 +142,7 @@
   /** 確認用URLを開く大きいボタン（publicDNS のままなら案内だけ） */
   function checkUrlBox(c) {
     if (!c) return '';
-    if (!c.text || /publicDNS/.test(c.text)) {
+    if (!c.text || /publicDNS/.test(c.text) || c.copyable === false) {
       return '<div class="check-url pending">' + esc(c.label) + '：<span class="url-pending">' + esc(c.text || '') + '</span><br><span class="muted small">手順書上部の「接続先」にパブリックDNS（AWSの ssh コマンド）を貼り付けると、ここが開けるリンクになります</span></div>';
     }
     return '<div class="check-url"><a class="btn btn-primary btn-lg" href="' + esc(c.text) + '" target="_blank" rel="noopener noreferrer">' + esc(c.label) + ' ↗</a>' +

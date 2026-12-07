@@ -69,12 +69,38 @@
       "lines": [
         { "original": "jupyter notebook --ip='0.0.0.0' &" }
       ],
+      "checkUrl": { "label": "Jupyterを開く", "url": "http://{{public_dns}}:{{port}}/tree" },
+      "reference": [
+        { "label": "ログインのパスワード", "value": "{{password}}", "secret": true }
+      ],
       "variables": {},
       "prerequisites": "パスワード設定済み",
-      "notes": ["ポート8888をきちんと開放しておく。開放していないとアクセスポートを探してタイムエラーを起こす可能性が高い（note記載）", "問題文の条件: {{program_condition}}"],
-      "verify": ".amazonaws.com の後ろに :{{port}} をつけてアクセスし、パスワードでログインできること（{{url}}）",
-      "source": "note: Jupyter Notebookのインストール",
-      "history": [{ "date": "2026-11-17", "change": "初期登録（原文）" }]
+      "notes": ["ポート8888をきちんと開放しておく。開放していないとアクセスポートを探してタイムエラーを起こす可能性が高い（note記載）", "起動すると文字がたくさん出るが、Enter を押せばコマンドを打てる状態に戻る（& を付けたので後ろで動き続ける）", "問題文の条件: {{program_condition}}"],
+      "verify": "「Jupyterを開く」でパスワードを聞かれ、入れるとファイル一覧の画面が出ること（{{url}}）",
+      "source": "note: Jupyter Notebookのインストール／確認のURL（:8888/tree）は先生のブログ「EC2でjupter-notebookをインストールする」 https://smizunolab.blogspot.com/2023/11/ec2jupter-notebook.html",
+      "history": [
+        { "date": "2026-11-17", "change": "初期登録（原文）" },
+        { "date": "2026-11-23", "change": "Jupyterを開くボタンとログインパスワードを追加（先生のブログ）" }
+      ]
+    },
+    {
+      "id": "jp-stop",
+      "title": "Jupyterを止めたいとき",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "optional": true,
+      "runAs": "{{user}}",
+      "workdir": "-",
+      "lines": [
+        { "original": "lsof -i", "note": "COMMAND が jupyter… の行の PID（プロセス番号）を見る" },
+        { "original": "kill -9 プロセス番号", "template": "kill -9 {{pid}}", "note": "下の「この手順で使う値」に PID を入れるとコピーできる" }
+      ],
+      "variables": {},
+      "prerequisites": "Jupyterを起動した後",
+      "notes": ["止める必要があるとき（設定をやり直す・2つ起動してしまった など）だけ行う", "止めたあとにもう一度使うときは、前のステップの起動コマンドをもう一度実行する"],
+      "verify": "「Jupyterを開く」で開けなくなること",
+      "source": "先生のブログ「EC2でjupter-notebookをインストールする」（停止方法） https://smizunolab.blogspot.com/2023/11/ec2jupter-notebook.html",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録（任意）" }]
     }
   ]
 }

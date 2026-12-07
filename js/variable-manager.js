@@ -182,6 +182,24 @@
         ? { value: 'http://' + dns + '/', status: 'extracted', note: 'パブリックDNSから作成' }
         : { value: 'http://publicDNS/', status: 'review', note: 'パブリックDNSを入力すると実際のURLになります' };
     }
+    if (f.key === 'storage_gb') {
+      // 「30GB」→ 30（インスタンスを自動で起動するコマンド用）
+      const s = get(model, model.server, 'storage');
+      const n = (s.value.match(/\d+/) || [])[0];
+      return n ? { value: n, status: s.status === 'edited' ? 'edited' : 'extracted', note: 'ストレージ容量 ' + s.value + ' から作成' } : { value: '', status: 'unset', note: '' };
+    }
+    if (f.key === 'ports_tcp') {
+      // 「HTTP, HTTPS, 8888」→ 22 80 443 8888（SSH で接続するため 22 は必ず入れる）
+      const p = get(model, model.server, 'ports');
+      if (!p.value) return { value: '', status: 'unset', note: '' };
+      const nums = ['22'];
+      p.value.split(/[,、\s]+/).forEach((t) => {
+        const u = t.toUpperCase();
+        const n = u === 'HTTP' ? '80' : u === 'HTTPS' ? '443' : u === 'SSH' ? '22' : (/^\d{2,5}$/.test(u) ? u : null);
+        if (n && nums.indexOf(n) < 0) nums.push(n);
+      });
+      return { value: nums.join(' '), status: 'extracted', note: 'ネットワーク設定 ' + p.value + ' から作成（SSH の 22 を追加）' };
+    }
     if (f.key === 'wp_url') {
       const user = get(model, task, 'user').value;
       const sub = get(model, task, 'subdir');
@@ -249,9 +267,25 @@
     }
   }
 
+  /**
+   * mysqld.log の行（… A temporary password is generated for root@localhost: XXXX）から初期パスワードを取り出す。
+   * 行を丸ごと貼っても、grep の結果を何行貼っても、最後に出てきたものを使う。取り出せなければ null。
+   */
+  function parseTempPassword(text) {
+    const all = String(text || '').match(/root@localhost:\s*(\S+)/g);
+    if (!all) return null;
+    return all[all.length - 1].replace(/^root@localhost:\s*/, '');
+  }
+
   function set(model, task, key, value) {
     const f = task.fields[key];
     if (!f) return;
+    if (key === 'mysql_temp_password') {
+      const pw = parseTempPassword(value);
+      f.value = pw !== null ? pw : String(value || '').trim();
+      f.edited = true;
+      return;
+    }
     if (task.type === 'server' && ['public_dns', 'ssh_command', 'ssh_chmod'].indexOf(key) >= 0) {
       // ssh の行やターミナル出力を貼り付けた場合は、DNS・chmod・ssh を取り出して各欄へ
       // （パブリックDNSは ssh の行から分かるので、別に入力する必要はない）
@@ -286,7 +320,7 @@
     return c;
   }
 
-  const VariableManager = { build, get, set, reset, byVar, allTasks, findTask, taskOfType, summary, parseConnection, STATUS_LABEL, worse };
+  const VariableManager = { build, get, set, reset, byVar, allTasks, findTask, taskOfType, summary, parseConnection, parseTempPassword, STATUS_LABEL, worse };
   SES.VariableManager = VariableManager;
   if (typeof module !== 'undefined' && module.exports) module.exports = VariableManager;
 })(typeof window !== 'undefined' ? window : globalThis);

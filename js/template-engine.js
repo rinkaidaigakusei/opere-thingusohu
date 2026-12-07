@@ -154,7 +154,7 @@
       unresolved: r.unresolved,
       review: r.review,
       copyable: r.copyable,
-      changed: r.text !== line.original,
+      changed: !line.noCompare && r.text !== line.original,
       proposalApplied,
       hasProposal: !!line.proposal,
       note: line.note || '',
@@ -234,8 +234,9 @@
         const v = VM.get(model, ref.task, ref.key);
         if (v.status === 'na') return;
         const f = ref.task.fields[ref.key];
+        if (f.derived && f.workValue) return; // パブリックDNSから自動で作る値（サーバのURL）は入力欄に出さない
         const modeHint = model.practice ? f.practiceHint : f.examHint;
-        vars.push({ var: s.var, label: v.label, value: v.value, status: v.status, secret: !!v.secret, note: v.note, hint: f.hint || '', modeHint: modeHint || '', taskUid: ref.task.uid, key: ref.key, pending: s.status === 'pending' || /確認するまで/.test(s.note || '') });
+        vars.push({ var: s.var, label: v.label, value: v.value, status: v.status, secret: !!v.secret, multiline: !!f.multiline, note: v.note, hint: f.hint || '', modeHint: modeHint || '', taskUid: ref.task.uid, key: ref.key, pending: s.status === 'pending' || /確認するまで/.test(s.note || '') });
       });
     };
     step.lines.forEach((l) => { visit(l); (l.staged || []).forEach(visit); });

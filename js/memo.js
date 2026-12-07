@@ -2,8 +2,8 @@
  * memo.js — 作業しながら逐次メモを残す機能。
  *
  * - メモは時刻と「そのとき作業していたステップ」を付けて、追加した順に並ぶ
- * - MySQLの初期パスワードなどを書くことがあるため、localStorage（永続）には保存しない。
- *   sessionStorage に置くので、リロードしても残り、ブラウザのタブを閉じると消える
+ * - 作業の保存（storage.js）と同じく、このPCのブラウザ（localStorage）に保存する。
+ *   ブラウザを閉じても残り、「新規」または「すべて消す」で消える
  */
 (function (global) {
   'use strict';
@@ -11,7 +11,7 @@
   const KEY = 'ses-memo';
 
   function store() {
-    try { return global.sessionStorage || null; } catch (e) { return null; }
+    try { return global.localStorage || null; } catch (e) { return null; }
   }
 
   let entries = [];
@@ -19,6 +19,16 @@
     const s = store();
     if (!s) return;
     try { entries = JSON.parse(s.getItem(KEY) || '[]') || []; } catch (e) { entries = []; }
+    // 以前の版（タブを閉じると消える sessionStorage）に残っているメモを引き継ぐ
+    try {
+      const old = global.sessionStorage && JSON.parse(global.sessionStorage.getItem(KEY) || '[]');
+      if (old && old.length) {
+        const ids = new Set(entries.map((x) => x.id));
+        old.forEach((x) => { if (!ids.has(x.id)) entries.push(x); });
+        global.sessionStorage.removeItem(KEY);
+        s.setItem(KEY, JSON.stringify(entries));
+      }
+    } catch (e) { /* ignore */ }
   })();
 
   function persist() {

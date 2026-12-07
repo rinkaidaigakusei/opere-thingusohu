@@ -1,5 +1,177 @@
 {
   "category": "basic-auth",
-  "description": "Basic認証・wp-admin専用Basic認証。note記事に具体的なコマンド手順が無いため、テンプレートは未登録。将来ユーザーが登録する場所。",
-  "templates": []
+  "description": "Basic認証。noteには手順が無いため、先生のブログ「EC2でbasic認証をつける」（https://smizunolab.blogspot.com/2023/11/ec2basic.html）のコマンドを使う。続けて打てるところは、ユーザーの希望で && でつないだ（ブログでは1行ずつ）。wp-admin のBasic認証は未登録。",
+  "templates": [
+    {
+      "id": "basic-htpasswd",
+      "title": "Basic認証のIDとパスワードを作る（.htpasswd）",
+      "kind": "bulk",
+      "modes": ["bulk", "staged"],
+      "runAs": "ec2-user（sudo）",
+      "workdir": "/etc/httpd/conf",
+      "lines": [
+        {
+          "original": "cd /etc/httpd/conf&&sudo touch .htpasswd&&ls -la&&sudo htpasswd -c .htpasswd linux",
+          "template": "cd /etc/httpd/conf&&sudo touch .htpasswd&&ls -la&&sudo htpasswd -c .htpasswd {{id}}",
+          "staged": ["cd /etc/httpd/conf", "sudo touch .htpasswd", "ls -la", "sudo htpasswd -c .htpasswd {{id}}"]
+        }
+      ],
+      "inputs": [
+        { "label": "New password / Re-type new password（2回）", "value": "{{password}}", "secret": true }
+      ],
+      "variables": { "id": { "noteValue": "linux" }, "password": { "secret": true } },
+      "cautions": [],
+      "prerequisites": "ec2-user で作業すること（別のユーザーになっているときは exit で ec2-user に戻る）",
+      "notes": [
+        ".htpasswd は root の場所にあるので sudo が必要。「.」で始まる隠しファイルなので ls では見えず、ls -la で見える（先生のブログ）",
+        "ここで使うのは Basic認証の ID（{{id}}）。Linuxのユーザー名と違うことがあるので注意",
+        "-c は「ファイルを新しく作る」という意味。あとで別のIDを追加するときに -c を付けると、前のIDが消えるので注意"
+      ],
+      "verify": "Adding password for user {{id}} と表示されること",
+      "source": "先生のブログ「EC2でbasic認証をつける」①② https://smizunolab.blogspot.com/2023/11/ec2basic.html （ブログでは1行ずつ。&& でつないだのはユーザーの希望）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録。cd・touch・ls・htpasswd を && で連結" }]
+    },
+    {
+      "id": "basic-httpdconf",
+      "title": "httpd.conf に Basic認証の設定を追記",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "runAs": "ec2-user（sudo）",
+      "workdir": "/etc/httpd/conf",
+      "lines": [
+        {
+          "original": "cd /etc/httpd/conf&&sudo vi httpd.conf",
+          "staged": ["cd /etc/httpd/conf", "sudo vi httpd.conf"]
+        }
+      ],
+      "fileContent": {
+        "label": "httpd.conf の最後に追記する内容",
+        "content": "<Directory \"/home/*/{{parent_dir}}/{{dir}}\">\nAuthType Basic\nAuthName \"This page is member only\"\nAuthUserFile \"conf/.htpasswd\"\nRequire valid-user\n</Directory>"
+      },
+      "guide": [
+        { "text": "vi が開いたら、Esc を押してから G（大文字。Shift + g）で最終行に移動する（先生のブログの豆知識）" },
+        { "text": "o（小文字のオー）を押すと、最終行の下に新しい行ができて入力できる状態（-- INSERT --）になる", "img": "img/vi-insert.png" },
+        { "text": "上の「httpd.conf の最後に追記する内容」をコピーして貼り付ける" },
+        { "text": "Esc を押してから :wq → Enter で保存して終了" }
+      ],
+      "variables": { "parent_dir": { "noteValue": "www" }, "dir": { "noteValue": "security" } },
+      "prerequisites": ".htpasswd 作成済み",
+      "notes": [
+        "/home/*/{{parent_dir}}/{{dir}} の * は「どのユーザーでも」という意味。そのまま貼ればOK",
+        "AuthUserFile の conf/.htpasswd は、前のステップで作ったファイル"
+      ],
+      "verify": ":wq で保存できること（次のステップで Apache を再起動して反映）",
+      "source": "先生のブログ「EC2でbasic認証をつける」③ https://smizunolab.blogspot.com/2023/11/ec2basic.html",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録。cd と vi を && で連結。ディレクトリ名は試験の値に置き換え" }]
+    },
+    {
+      "id": "basic-restart",
+      "title": "Apacheの再起動（Basic認証を反映）",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "runAs": "ec2-user（sudo）",
+      "workdir": "-",
+      "lines": [
+        { "original": "sudo systemctl restart httpd.service" }
+      ],
+      "variables": {},
+      "prerequisites": "httpd.conf に追記済み",
+      "notes": ["エラーが出たら httpd.conf の追記内容（< > や \" の抜け）を確認する"],
+      "verify": "エラーが出ないこと",
+      "source": "先生のブログ「EC2でbasic認証をつける」 https://smizunolab.blogspot.com/2023/11/ec2basic.html",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録" }]
+    },
+    {
+      "id": "basic-su",
+      "title": "認証をかけるディレクトリの持ち主に切り替え",
+      "kind": "aux",
+      "modes": ["bulk", "staged"],
+      "runAs": "ec2-user → {{owner}}",
+      "workdir": "/home/{{owner}}",
+      "lines": [
+        { "original": "su - linux", "template": "su - {{owner}}", "kind": "aux" }
+      ],
+      "inputs": [
+        { "label": "su のパスワード（Linuxユーザーのパスワード）", "value": "{{linux_password}}", "secret": true }
+      ],
+      "variables": { "owner": { "noteValue": "linux" } },
+      "prerequisites": "Apache 再起動済み",
+      "notes": ["ここで入れるのは Linuxユーザーのパスワード（Basic認証のパスワードではない）"],
+      "verify": "プロンプトが [{{owner}}@… ~]$ になること",
+      "source": "先生のブログ「EC2でbasic認証をつける」④ https://smizunolab.blogspot.com/2023/11/ec2basic.html",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録" }]
+    },
+    {
+      "id": "basic-page",
+      "title": "認証をかけるディレクトリとページを作る",
+      "kind": "bulk",
+      "modes": ["bulk", "staged"],
+      "runAs": "{{owner}}",
+      "workdir": "/home/{{owner}}/{{parent_dir}}/{{dir}}",
+      "lines": [
+        {
+          "original": "cd www/&&mkdir security&&cd security&&vi secure.html",
+          "template": "cd {{parent_dir}}/&&mkdir {{dir}}&&cd {{dir}}&&vi secure.html",
+          "staged": ["cd {{parent_dir}}/", "mkdir {{dir}}", "cd {{dir}}", "vi secure.html"]
+        }
+      ],
+      "fileContent": { "label": "secure.html の内容（先生のブログの例）", "content": "Security Page : {{student_id}}" },
+      "guide": [
+        { "text": "vi が開いたら「i」を押して -- INSERT -- にする", "img": "img/vi-insert.png" },
+        { "text": "上の「secure.html の内容」をコピーして貼り付け → Esc → :wq → Enter" }
+      ],
+      "checkUrl": { "label": "認証ページを開く", "url": "{{site_root}}~{{owner}}/{{dir}}/secure.html" },
+      "reference": [
+        { "label": "ログインのユーザー名（Basic認証ID）", "value": "{{id}}" },
+        { "label": "ログインのパスワード", "value": "{{password}}", "secret": true },
+        { "label": "問題文の投稿URL", "value": "{{url}}" }
+      ],
+      "variables": { "parent_dir": { "noteValue": "www" }, "dir": { "noteValue": "security" } },
+      "prerequisites": "{{owner}} に切り替え済み（ホームディレクトリにいる）",
+      "notes": [
+        "secure.html の中身は先生のブログ（講義）の例。試験で指定があれば、それに合わせる",
+        "「認証ページを開く」で ID とパスワードを聞かれ、入れると中身が表示されればOK",
+        "問題文の「DirectoryIndex が表示されないように設定」は、次のステップで行います"
+      ],
+      "verify": "ID・パスワードを聞かれ、入力後に secure.html の内容が表示されること",
+      "source": "先生のブログ「EC2でbasic認証をつける」④⑥ https://smizunolab.blogspot.com/2023/11/ec2basic.html （ブログでは1行ずつ。&& でつないだのはユーザーの希望）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録。cd・mkdir・cd・vi を && で連結" }]
+    },
+    {
+      "id": "basic-noindex",
+      "title": "DirectoryIndex（ファイル一覧）を表示しない設定",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "runAs": "{{owner}} → ec2-user（sudo）",
+      "workdir": "-",
+      "lines": [
+        { "original": "exit", "kind": "aux", "note": "まず ec2-user に戻る" },
+        {
+          "original": "sudo vi +33 /etc/httpd/conf.d/userdir.conf&&sudo systemctl restart httpd.service",
+          "staged": ["sudo vi +33 /etc/httpd/conf.d/userdir.conf", "sudo systemctl restart httpd.service"],
+          "note": "vi で保存して閉じると、そのまま Apache が再起動します"
+        }
+      ],
+      "editInstructions": [
+        "33行目の Options の行から「Indexes」という単語だけを消す（前後の単語とスペースは残す）",
+        "例）Options MultiViews Indexes SymLinksIfOwnerMatch IncludesNoExec → Options MultiViews SymLinksIfOwnerMatch IncludesNoExec（行の中身が違っても Indexes だけ消せばOK）",
+        "消し方：カーソルを「Indexes」の先頭に合わせて dw（単語を1つ消す）、または i で INSERT にして Delete/Backspace で消す",
+        "Esc を押してから :wq → Enter で保存して終了（そのまま再起動まで進みます）"
+      ],
+      "checkUrl": { "label": "フォルダを開いて確認", "url": "{{site_root}}~{{owner}}/{{dir}}/" },
+      "reference": [
+        { "label": "問題文の条件", "value": "{{directory_index}}" }
+      ],
+      "variables": {},
+      "prerequisites": "Basic認証の設定とページ作成が終わっていること",
+      "notes": [
+        "DirectoryIndex（ファイル一覧）は、index のファイルが無いフォルダを開いたときに中身が一覧で見えてしまう機能。これを止める（先生のブログ）",
+        "ec2-user で作業する（{{owner}} になっているときは exit で戻る）",
+        "この設定は userdir.conf なので、全ユーザーの公開フォルダに効きます"
+      ],
+      "verify": "「フォルダを開いて確認」で ID・パスワードを入れたあと、ファイル一覧（secure.html など）が表示されず、Forbidden などの画面になること",
+      "source": "先生のブログ「EC2でDirectoryIndexを廃止する」 https://smizunolab.blogspot.com/2023/11/ec2directoryindex.html （ブログは sudo vi /etc/httpd/conf.d/userdir.conf と再起動を別々に実行。+33 と && での連結はユーザーの希望）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録。vi に +33 を付け、再起動と && で連結。exit を先頭に追加" }]
+    }
+  ]
 }

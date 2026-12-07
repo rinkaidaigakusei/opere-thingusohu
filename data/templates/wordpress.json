@@ -89,6 +89,12 @@
         },
         { "original": ":set paste", "kind": "individual", "note": "vi起動後に入力" }
       ],
+      "guide": [
+        { "text": "前のステップのブラウザ画面に「wp-config.php ファイルに書き込めません」と出ているときに行う。画面に表示された内容を全部コピーしておく" },
+        { "text": "上のコマンドで vi を開いたら、:set paste → Enter → i の順に押す。一番下が「-- INSERT (paste) --」になればOK（貼り付けたときにインデントが崩れない）", "img": "img/vi-insert.png" },
+        { "text": "コピーした内容を貼り付ける → Esc → :wq → Enter" },
+        { "text": "ブラウザに戻って「インストール実行」を押す" }
+      ],
       "reference": [
         { "label": "データベース名", "value": "{{db_name}}" },
         { "label": "照合順序", "value": "{{db_collation}}" }
@@ -97,8 +103,11 @@
       "prerequisites": "WordPress展開済み・ブラウザでwordpressにアクセス済み",
       "notes": ["vimを起動したら :set paste を打って、その後にEnterを押して「i」を押す → 貼り付ける（note記載）"],
       "verify": ":wq で保存後、ブラウザでWordPressのインストール画面が表示されること",
-      "source": "note: WordPressのインストール（wp-config.php）",
-      "history": [{ "date": "2026-11-17", "change": "初期登録（原文）" }]
+      "source": "note: WordPressのインストール（wp-config.php）／操作ガイドは先生のブログ「EC2でWordpressをインストールする」 https://smizunolab.blogspot.com/2023/12/ec2wordpress.html",
+      "history": [
+        { "date": "2026-11-17", "change": "初期登録（原文）" },
+        { "date": "2026-11-23", "change": "先生のブログをもとに操作ガイドを追加（コマンドは note のまま）" }
+      ]
     },
     {
       "id": "wp-uploads",
@@ -119,6 +128,32 @@
       "verify": "WordPressの投稿で画像をアップロードできること",
       "source": "note: WordPressのインストール（画像アップロード）",
       "history": [{ "date": "2026-11-17", "change": "初期登録（原文）" }]
+    },
+    {
+      "id": "wp-browser-setup",
+      "title": "ブラウザでWordPressを開いてデータベース情報を入力",
+      "kind": "checklist",
+      "modes": ["bulk", "staged"],
+      "runAs": "ブラウザ",
+      "workdir": "-",
+      "lines": [],
+      "checkUrl": { "label": "WordPressを開く", "url": "{{wp_url}}" },
+      "guide": [
+        { "text": "上のボタンでWordPressを開き、「さあ、始めましょう！」を押す" },
+        { "text": "データベース名・ユーザー名・パスワードを下の値のとおり入れて「送信」→「インストール実行」へ進む" },
+        { "text": "「wp-config.php ファイルに書き込めません」と出たら、表示された内容を全部コピーして、次のステップ（wp-config.php の編集）で貼り付ける" }
+      ],
+      "reference": [
+        { "label": "データベース名", "value": "{{db_name}}" },
+        { "label": "ユーザー名", "value": "root" },
+        { "label": "パスワード（MySQL の root）", "value": "{{mysql_root_password}}", "secret": true }
+      ],
+      "variables": {},
+      "prerequisites": "WordPress展開済み・phpMyAdminでデータベース作成済み",
+      "notes": ["ここで入れるのは MySQL（データベース）の情報。WordPressにログインするユーザーとは別"],
+      "verify": "WordPressのインストール画面（サイトのタイトルなどを入れる画面）まで進めること",
+      "source": "先生のブログ「EC2でWordpressをインストールする」④ https://smizunolab.blogspot.com/2023/12/ec2wordpress.html （noteの「wordpressにアクセスする」の部分）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で先生のブログから登録（ブラウザ操作のみ）" }]
     }
   ]
 }

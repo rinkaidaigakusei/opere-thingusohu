@@ -4,8 +4,9 @@
 
 - コマンドは note 記事（https://note.com/deft_snipe6047/n/n0b0969e8cbe5 ）の原文のまま。試験ごとに変わる部分だけを `{{変数}}` にしている
 - note に無いコマンドは作らない（Basic認証・Docker などは「テンプレート未登録」として値だけ表示）
+- 例外として、作者が指定した授業の資料（先生のブログ https://smizunolab.blogspot.com/2023/11/ec2.html ）のコマンドは使ってよい。使ったテンプレートは source に出典を書く（2026-11-23：`cat /etc/passwd` の確認、`vi index.php` によるファイル作成、Basic認証、DirectoryIndex の廃止を追加）
 - 問題文に書かれていない値は補完しない（「学籍番号」は受験者情報に入力されたときだけ置き換える）
-- パスワードは送信・永続保存しない。localStorage に保存するのは完了チェック・相違の承認・表示設定だけ。作業メモは sessionStorage
+- パスワードは外部に送信しない。今の作業（解析結果・入力値・パスワード・表示位置）は js/storage.js で localStorage（キー ses-save）に1つだけ保存し、起動時に復元する（ユーザーの希望で 2026-11-19 にパスワードも保存する仕様に変更）。完了チェックは ses-progress:*、メモは ses-memo。「新規」で今の作業を、「すべて消す」で ses-* を全部消す
 - 実行するのはコマンドの生成・表示・コピーまで（SSH や AWS は操作しない）
 
 ## ファイル構成
@@ -24,7 +25,8 @@ js/
   template-engine.js   テンプレートへの値の反映、noteとの相違の検出、ステップで使う変数の一覧
   step-view.js / list-view.js / ui-common.js   表示
   progress.js          完了チェック（値は保存しない）
-  memo.js              作業メモ（sessionStorage）
+  memo.js              作業メモ（localStorage）
+  storage.js           今の作業の保存・復元（localStorage、1つだけ）
   clipboard.js         コピー
   app.js               画面遷移・イベント
 data/

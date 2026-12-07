@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  const { Parser, VariableManager: VM, TemplateEngine: TE, StepView, ListView, Progress, Clipboard, UI, Memo } = window.SES;
+  const { Parser, VariableManager: VM, TemplateEngine: TE, StepView, ListView, Progress, Clipboard, UI, Memo, SaveStore } = window.SES;
   const e = UI.esc;
 
   const TEMPLATE_FILES = ['aws', 'lamp', 'user-directory', 'basic-auth', 'wordpress', 'jupyter', 'docker'];
@@ -24,7 +24,117 @@
     current: 0,
     openSections: {},
     editingMemo: null,
+    parsed: null, // 解析結果（保存・復元用）
+    problemText: '',
+    screen: 'input',
+    restoring: false,
   };
+
+  // ------------------------------------------------------------------
+  // 保存・復元（このPCのブラウザに1つだけ。「新規」で消す）
+  // ------------------------------------------------------------------
+  let saveTimer = null;
+  function persistNow() {
+    clearTimeout(saveTimer);
+    if (!state.model || !state.parsed || state.restoring) return;
+    const edits = {};
+    VM.allTasks(state.model).forEach((t) => {
+      Object.keys(t.fields).forEach((k) => {
+        const f = t.fields[k];
+        if (f.edited) (edits[t.uid] = edits[t.uid] || {})[k] = f.value;
+      });
+    });
+    const ok = SaveStore.save({
+      parsed: state.parsed,
+      problemText: state.problemText,
+      edits,
+      reviewed: state.reviewed,
+      generated: !!state.finalPlan,
+      screen: state.screen,
+      current: state.current,
+      autoSelected: state.autoSelected || {},
+    });
+    renderSaveStatus(ok);
+  }
+  function persistSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(persistNow, 300);
+  }
+
+  function renderSaveStatus(ok) {
+    const el = document.getElementById('save-status');
+    if (!el) return;
+    if (!state.model) { el.textContent = ''; return; }
+    const d = new Date();
+    el.textContent = ok === false ? '⚠ 保存できませんでした' : '💾 自動保存 ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  /** 前回の続きを復元する */
+  function restore() {
+    const s = SaveStore.load();
+    if (!s || !s.parsed) return false;
+    try {
+      state.restoring = true;
+      state.parsed = s.parsed;
+      state.problemText = s.problemText || '';
+      state.model = VM.build(s.parsed, state.defs);
+      Object.keys(s.edits || {}).forEach((uid) => {
+        const task = VM.findTask(state.model, uid);
+        if (!task) return;
+        Object.keys(s.edits[uid]).forEach((k) => {
+          if (task.fields[k]) { task.fields[k].value = s.edits[uid][k]; task.fields[k].edited = true; }
+        });
+      });
+      state.prog = Progress.load(s.parsed.examKey);
+      state.reviewed = !!s.reviewed;
+      state.dirty = false;
+      state.current = Number(s.current) || 0;
+      state.autoSelected = s.autoSelected || {};
+      recompute();
+      state.finalPlan = s.generated ? state.plan : null;
+      document.getElementById('problem-text').value = state.problemText;
+      enableTabs();
+      const screen = s.screen === 'procedure' || s.screen === 'progress' ? (state.finalPlan ? s.screen : 'review') : s.screen === 'review' ? 'review' : 'input';
+      state.restoring = false;
+      goto(screen);
+      const t = new Date(s.savedAt);
+      Clipboard.toast('前回の続きを開きました（' + (t.getMonth() + 1) + '/' + t.getDate() + ' ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ' 保存）。最初からやるときは「新規」');
+      renderSaveStatus(true);
+      return true;
+    } catch (err) {
+      state.restoring = false;
+      SaveStore.clear();
+      return false;
+    }
+  }
+
+  /** 新規：今の作業（値・完了チェック・相違の承認・メモ）を消して最初から */
+  function startNew() {
+    if (state.model && !window.confirm('今の作業（入力した値・パスワード・完了チェック・メモ）を消して、最初から始めますか？\nこの操作は元に戻せません。')) return;
+    if (state.model) Progress.clear(state.model.examKey);
+    SaveStore.clear();
+    Memo.clearAll();
+    Object.assign(state, { model: null, plan: null, finalPlan: null, parsed: null, problemText: '', prog: { done: {}, confirmations: {} }, reviewed: false, dirty: false, current: 0, openSections: {}, editingMemo: null, autoSelected: {} });
+    document.getElementById('problem-text').value = '';
+    document.getElementById('review').innerHTML = '';
+    document.getElementById('procedure').innerHTML = '';
+    document.getElementById('progress').innerHTML = '';
+    enableTabs();
+    renderSaveStatus();
+    goto('input');
+    Clipboard.toast('新しく始めます');
+  }
+
+  /** このアプリが保存したものをすべて消す（他の試験の完了チェックや表示設定も含む） */
+  function clearAllData() {
+    if (!window.confirm('このPCに保存されている、このツールのデータをすべて消します（今の作業・すべての完了チェック・メモ・表示設定）。\nこの操作は元に戻せません。よろしいですか？')) return;
+    SaveStore.clearAll();
+    Memo.clearAll();
+    window.location.reload();
+  }
+
+  window.addEventListener('pagehide', persistNow);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistNow(); });
 
   // ------------------------------------------------------------------
   // 初期化
@@ -58,6 +168,8 @@
   // 画面遷移
   // ------------------------------------------------------------------
   function goto(screen) {
+    state.screen = screen;
+    persistSoon();
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + screen));
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.screen === screen));
     if (screen === 'review' && state.model) renderReview();
@@ -81,6 +193,7 @@
     const text = document.getElementById('problem-text').value;
     if (!text.trim()) { Clipboard.toast('問題文を貼り付けてください', 'warn'); return; }
     if (!state.defs) { Clipboard.toast('データを読み込めていません', 'warn'); return; }
+    state.problemText = text;
     startModel(Parser.parse(text));
   }
 
@@ -97,10 +210,17 @@
     for (let i = 0; i < extra; i++) sel.push({ type: 'wordpress' });
     ['wpadmin_basic', 'docker_mysql', 'docker_other'].forEach((t) => { if (checked(t)) sel.push({ type: t }); });
     if (!sel.length) { Clipboard.toast('作業を1つ以上選んでください', 'warn'); return; }
+    state.problemText = '';
     startModel(Parser.createManual(sel, state.defs), quick);
   }
 
   function startModel(parsed, quick) {
+    // 別の作業が保存されていれば、上書きする前に確認
+    const prev = SaveStore.load();
+    if (prev && prev.parsed && prev.parsed.examKey !== parsed.examKey && state.model &&
+      !window.confirm('今の作業の保存を、この新しい内容で上書きします。よろしいですか？\n（今の作業の値・パスワードは消えます。完了チェックは問題ごとに残ります）')) return;
+    state.parsed = parsed;
+    state.autoSelected = {}; // 新しい問題では、自動実行の課題は全部「やる」から
     state.model = VM.build(parsed, state.defs);
     state.prog = Progress.load(parsed.examKey);
     state.finalPlan = null;
@@ -126,6 +246,7 @@
 
   function recompute() {
     state.plan = TE.buildPlan(state.model, state.defs, state.templates, { confirmations: state.prog.confirmations });
+    persistSoon();
   }
 
   // ------------------------------------------------------------------
@@ -139,6 +260,9 @@
       : '<input type="text" spellcheck="false" autocomplete="off" data-action="edit" data-task="' + e(task.uid) + '" data-key="' + e(key) + '" value="' + e(v.value) + '" placeholder="（未入力）">';
     const src = [];
     if (f.hint) src.push('<span class="src">' + e(f.hint) + '</span>');
+    // URLの欄は、パブリックDNSが入っていれば開けるリンクにする
+    // （「学籍番号」や xxxxxx のような問題文の伏せ字が残っているURLはリンクにしない）
+    if (/^https?:\/\/[\x21-\x7e]+$/.test(v.value) && !/publicDNS|x{6,}/i.test(v.value)) src.unshift('<a class="ext open-link" href="' + e(v.value) + '" target="_blank" rel="noopener noreferrer">開く</a>');
     const modeHint = state.model.practice ? f.practiceHint : f.examHint;
     if (modeHint) src.push('<span class="src var-hint">💡 ' + e(modeHint) + '</span>');
     if (f.source && !f.derived) src.push('<span class="src" title="問題文の該当箇所">問題文：「' + e(f.source) + '」</span>');
@@ -242,6 +366,7 @@
 
   function renderProcedure() {
     if (!state.finalPlan) return;
+    persistSoon(); // 表示中のステップ位置も保存
     document.querySelectorAll('[data-action="set-view"]').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
     document.querySelectorAll('[data-action="set-mode"]').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
     document.getElementById('mode-help').textContent = state.mode === 'bulk'
@@ -249,6 +374,7 @@
       : '段階実行モード：連結コマンドを作業単位に分けて表示します（順番はnoteと同じ）。少しずつ実行して確認できます。';
 
     renderConnBar();
+    renderAutoPanel();
     const pending = state.finalPlan.mismatches.filter((m) => !m.confirmed);
     let banner = '';
     if (state.dirty) banner += '<div class="notice notice-warn">解析結果が変更されています。反映するには「解析結果確認」で手順書を再生成してください。</div>';
@@ -271,6 +397,106 @@
     }
     renderMini();
     renderMemoLinkState();
+  }
+
+  /**
+   * 自動実行プログラム（auto/run.py）用の設定を書き出す。
+   * 中身は「変数名 → 今の値」（パスワードを含む）。ファイルはこのPCにだけ保存される。
+   */
+  function buildAutoConfig() {
+    const m = state.model;
+    const vars = {};
+    Object.keys(m.vars).forEach((name) => { vars[name] = VM.byVar(m, name).value; });
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      title: m.examTitle,
+      tasks: m.tasks.map((t) => ({ number: t.number, type: t.type, prefix: t.prefix || null })),
+      autoTasks: autoNeeds().selected,  // チェックボックスで「やる」にした課題
+      vars,
+    };
+  }
+  window.SES.buildAutoConfig = () => (state.model ? buildAutoConfig() : null);
+
+  function exportAutoConfig() {
+    if (!state.model) return;
+    if (!window.confirm('自動実行用の設定ファイル（ses-auto-config.json）を書き出します。\nパスワードも入っているので、使い終わったら消してください。よろしいですか？')) return;
+    const blob = new Blob([JSON.stringify(buildAutoConfig(), null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ses-auto-config.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    Clipboard.toast('書き出しました。「課題を自動実行」をダブルクリックすると、このファイルを自動で見つけて実行します');
+  }
+
+  /**
+   * 「自動実行に渡す」欄：自動実行プログラムに必要な値をここでまとめて入れて、1回で書き出す。
+   * 必要な値は data/tasks.json の auto に書いてある（自動化できた課題が増えたら、そこに足す）。
+   */
+  function autoNeeds() {
+    const a = state.defs.auto || { common: [], types: {} };
+    // 自動化できている課題（同じ種類は1つにまとめる。並びは問題文の順）
+    const targets = [];
+    state.model.tasks.forEach((t) => {
+      if (a.types[t.type] && !targets.some((x) => x.type === t.type)) targets.push({ type: t.type, number: t.number, name: a.types[t.type].name });
+    });
+    // チェックボックスで「やる」にした課題（最初は全部やる）
+    const sel = state.autoSelected || {};
+    const selected = targets.filter((t) => sel[t.type] !== false).map((t) => t.type);
+    const needs = [];
+    const seen = {};
+    (a.common || []).concat(...selected.map((type) => a.types[type].needs || [])).forEach((n) => {
+      if (!seen[n.var]) { seen[n.var] = true; needs.push(n); }
+    });
+    return { targets, selected, needs };
+  }
+
+  function renderAutoPanel() {
+    const box = document.getElementById('auto-panel');
+    if (!box) return;
+    const { targets, selected, needs } = autoNeeds();
+    if (!targets.length) { box.innerHTML = ''; return; }
+    // やる／やらないのチェックボックス
+    const checks = targets.map((t) => '<label class="auto-check"><input type="checkbox" data-action="auto-select" data-type="' + e(t.type) + '"' +
+      (selected.indexOf(t.type) >= 0 ? ' checked' : '') + '> 課題' + t.number + '：' + e(t.name.replace(/^課題\d+：/, '')) + '</label>').join('');
+    let ready = selected.length > 0;
+    let tokenLeft = false;
+    let emailLeft = false;
+    let rows = '';
+    needs.forEach((n) => {
+      const ref = state.model.vars[n.var];
+      const v = VM.byVar(state.model, n.var) || { value: '', status: 'unset' };
+      // 問題文の伏せ字（学籍番号・9425XXX など）が残っていたら、そのままでは渡せない
+      const hasToken = /学籍番号|publicDNS|学校の自分のメールアドレス|X{3,}/.test(v.value || '');
+      const hasXXX = /X{3,}/.test(v.value || '');
+      if (/学籍番号/.test(v.value || '')) tokenLeft = true;
+      if (/学校の自分のメールアドレス/.test(v.value || '')) emailLeft = true;
+      const ok = !!v.value && !hasToken;
+      if (!ok) ready = false;
+      // ssh の行は「接続先」と同じ欄（貼るとパブリックDNSも自動で入る）
+      const dataVar = n.var === 'ssh_command' ? 'public_dns' : n.var;
+      const multiline = ref && ref.task.fields[ref.key].multiline;
+      const input = multiline
+        ? '<textarea rows="2" spellcheck="false" data-action="edit-var" data-var="' + e(dataVar) + '" data-step="auto" placeholder="（未入力）">' + e(v.value) + '</textarea>'
+        : '<input type="text" spellcheck="false" autocomplete="off" data-action="edit-var" data-var="' + e(dataVar) + '" data-step="auto" value="' + e(v.value) + '" placeholder="（未入力）">';
+      rows += '<label class="var-row st-' + (ok ? 'extracted' : hasToken ? 'review' : 'unset') + '"><span class="var-label">' + e(n.label) + '<small>' + e(n.var) + '</small></span>' +
+        '<span class="var-input">' + input + (hasXXX ? '<small class="var-hint">💡 「XXX」は問題文の例です。自分の学籍番号などに書き直してください</small>'
+          : hasToken ? '<small class="var-hint">💡 問題文の「学籍番号」などが残っています。下の欄に入れると置き換わります</small>' : '') + '</span>' +
+        UI.chip(ok ? 'extracted' : hasToken ? 'review' : 'unset') + '</label>';
+    });
+    [[tokenLeft, 'student_id', '学籍番号'], [emailLeft, 'email_address', '学校のメールアドレス']].forEach(([need, key, label]) => {
+      if (!need) return;
+      const pv = VM.get(state.model, state.model.profile, key);
+      rows += '<label class="var-row st-unset"><span class="var-label">' + label + '<small>' + key + '</small></span><span class="var-input"><input type="text" data-action="edit-var" data-var="' + key + '" data-step="auto" value="' + e(pv.value) + '" placeholder="（未入力）"></span>' + UI.chip(pv.value ? 'edited' : 'unset') + '</label>';
+    });
+    box.innerHTML = '<details class="auto-panel"' + (state.autoPanelOpen === false ? '' : ' open') + '><summary>🤖 自動実行に渡す <span class="muted small">（' + selected.length + '/' + targets.length + ' 課題を実行）</span></summary>' +
+      '<p class="muted small">自動で実行する課題にチェックを入れ、必要な値をまとめて入れて「自動実行に渡す」を押すと、設定ファイルが書き出されます。そのあと「課題を自動実行」をダブルクリックすれば、ファイルを自動で見つけて、チェックした課題だけを実行します。値はこのツールと書き出したファイルに記録として残ります。</p>' +
+      '<div class="auto-checks">' + checks + '</div>' +
+      (needs.length ? '<div class="var-editor">' + rows + '</div>' : '') +
+      '<div class="auto-actions"><button class="btn btn-primary" data-action="export-auto"' + (ready ? '' : ' disabled') + '>🤖 自動実行に渡す（書き出す）</button>' +
+      '<span class="muted small">' + (!selected.length ? '課題を1つ以上選んでください' : ready ? '準備OK' : '未入力の値があります') + '</span></div></details>';
   }
 
   /** 接続先（パブリックDNS）の入力欄。入れると手順書の publicDNS がすべて置き換わる */
@@ -407,6 +633,11 @@
     }
   }
 
+  // 「自動実行に渡す」欄の開閉を覚えておく（再描画で勝手に開かないように）
+  document.addEventListener('toggle', (ev) => {
+    if (ev.target.classList && ev.target.classList.contains('auto-panel')) state.autoPanelOpen = ev.target.open;
+  }, true);
+
   document.addEventListener('input', (ev) => {
     const t = ev.target;
     if (!t.dataset || t.dataset.action !== 'edit-var') return;
@@ -437,6 +668,12 @@
     const t = ev.target;
     const a = t.dataset && t.dataset.action;
     if (a === 'edit') onEdit(t);
+    else if (a === 'auto-select') {
+      // 自動実行で「やる／やらない」
+      state.autoSelected = Object.assign({}, state.autoSelected, { [t.dataset.type]: t.checked });
+      persistSoon();
+      renderAutoPanel();
+    }
     else if (a === 'reviewed') {
       state.reviewed = t.checked;
       const btn = document.querySelector('[data-action="generate"]');
@@ -469,6 +706,9 @@
     switch (a) {
       case 'goto': goto(t.dataset.screen); break;
       case 'parse': doParse(); break;
+      case 'new-session': startNew(); break;
+      case 'export-auto': exportAutoConfig(); break;
+      case 'clear-all-data': clearAllData(); break;
       case 'manual': doManual(false); break;
       case 'quick': doManual(true); break;
       case 'copy-ai-prompt': {
@@ -580,7 +820,7 @@
   renderMemo();
   // 過去問データ（tests/fixtures.js）が無い環境では「過去問で試す」を出さない
   if (!window.SES.Fixtures) { const s = document.querySelector('.sample'); if (s) s.hidden = true; }
-  loadData().catch((err) => {
+  loadData().then(() => { restore(); }).catch((err) => {
     const box = document.getElementById('load-error');
     box.hidden = false;
     box.innerHTML = 'テンプレートデータを読み込めませんでした（' + e(err.message) + '）。<br>index.html を直接開くと読み込めません。フォルダ内の <b>start.bat</b> から起動してください。';

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>Server Exam Support</title>
-  <link rel="stylesheet" href="css/style.css?v=20261119">
-  <link rel="stylesheet" href="css/responsive.css?v=20261119">
+  <link rel="stylesheet" href="css/style.css?v=20261123k">
+  <link rel="stylesheet" href="css/responsive.css?v=20261123k">
 </head>
 <body>
   <header class="app-header">
@@ -17,7 +17,11 @@
       <button class="tab" data-action="goto" data-screen="procedure" role="tab" disabled>3. 手順書</button>
       <button class="tab" data-action="goto" data-screen="progress" role="tab" disabled>4. 進捗</button>
     </nav>
-    <button class="memo-toggle" data-action="toggle-memo" title="作業メモ">📝 メモ <span id="memo-count" class="memo-count">0</span></button>
+    <div class="header-actions">
+      <span id="save-status" class="save-status" title="入力した値・パスワード・進み具合は、このPCのブラウザに自動で保存されます"></span>
+      <button class="memo-toggle" data-action="new-session" title="今の作業を消して最初から始める">🆕 新規</button>
+      <button class="memo-toggle" data-action="toggle-memo" title="作業メモ">📝 メモ <span id="memo-count" class="memo-count">0</span></button>
+    </div>
   </header>
 
   <!-- 逐次メモ -->
@@ -26,7 +30,7 @@
       <strong>作業メモ</strong>
       <button class="link" data-action="toggle-memo">閉じる</button>
     </div>
-    <p class="muted small">追加した順に時刻つきで残ります。リロードしても残り、ブラウザのタブを閉じると消えます（パスワードを書いても永続保存はしません）。</p>
+    <p class="muted small">追加した順に時刻つきで残ります。このPCのブラウザに保存され、閉じても残ります（「🆕 新規」で消えます）。</p>
     <textarea id="memo-input" class="memo-input" rows="3" placeholder="メモを入力（Ctrl+Enterで追加）"></textarea>
     <div class="memo-add-row">
       <label class="small"><input type="checkbox" id="memo-link" checked> 今のステップに紐づける</label>
@@ -110,6 +114,14 @@
           <button class="btn" data-action="manual">設定画面へ（値をまとめて入力）</button>
         </div>
       </div>
+
+      <div class="card save-card">
+        <h3>💾 保存について</h3>
+        <p class="muted small">入力した値・パスワード・完了チェック・表示していたステップ・メモは、<b>このPCのブラウザに自動で保存</b>され、次に開いたときは続きから始まります（インターネットには送信しません）。<br>
+        新しい試験や課題を始めるときは、右上の <b>「🆕 新規」</b> を押してください（今の作業が消えます）。<br>
+        共用のPCで使ったときは、終わったら「新規」か下の「すべて消す」で消しておくと安心です。</p>
+        <button class="btn btn-danger small-btn" data-action="clear-all-data">このツールの保存データをすべて消す</button>
+      </div>
     </section>
 
     <!-- 画面2：解析結果確認 -->
@@ -132,6 +144,7 @@
       </div>
       <p id="mode-help" class="muted small"></p>
       <div id="conn-bar" class="conn-bar"></div>
+      <div id="auto-panel"></div>
       <div id="procedure-banner"></div>
       <div id="procedure"></div>
     </section>
@@ -142,18 +155,19 @@
     </section>
   </main>
 
-  <script src="js/parsing-rules.js?v=20261119"></script>
-  <script src="js/task-detector.js?v=20261119"></script>
-  <script src="js/parser.js?v=20261119"></script>
-  <script src="js/variable-manager.js?v=20261119"></script>
-  <script src="js/template-engine.js?v=20261119"></script>
-  <script src="js/clipboard.js?v=20261119"></script>
-  <script src="js/ui-common.js?v=20261119"></script>
-  <script src="js/step-view.js?v=20261119"></script>
-  <script src="js/list-view.js?v=20261119"></script>
-  <script src="js/progress.js?v=20261119"></script>
-  <script src="js/memo.js?v=20261119"></script>
-  <script src="tests/fixtures.js?v=20261119"></script>
-  <script src="js/app.js?v=20261119"></script>
+  <script src="js/parsing-rules.js?v=20261123k"></script>
+  <script src="js/task-detector.js?v=20261123k"></script>
+  <script src="js/parser.js?v=20261123k"></script>
+  <script src="js/variable-manager.js?v=20261123k"></script>
+  <script src="js/template-engine.js?v=20261123k"></script>
+  <script src="js/clipboard.js?v=20261123k"></script>
+  <script src="js/ui-common.js?v=20261123k"></script>
+  <script src="js/step-view.js?v=20261123k"></script>
+  <script src="js/list-view.js?v=20261123k"></script>
+  <script src="js/progress.js?v=20261123k"></script>
+  <script src="js/memo.js?v=20261123k"></script>
+  <script src="js/storage.js?v=20261123k"></script>
+  <script src="tests/fixtures.js?v=20261123k"></script>
+  <script src="js/app.js?v=20261123k"></script>
 </body>
 </html>

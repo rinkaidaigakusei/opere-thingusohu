@@ -40,6 +40,24 @@
       "history": [{ "date": "2026-11-17", "change": "初期登録。ユーザー名のみ変数化" }]
     },
     {
+      "id": "ud-check-user",
+      "title": "ユーザーが作成できたか確認",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "optional": true,
+      "runAs": "ec2-user",
+      "workdir": "~",
+      "lines": [
+        { "original": "cat /etc/passwd" }
+      ],
+      "variables": {},
+      "prerequisites": "ユーザー作成・パスワード設定済み",
+      "notes": ["表示の一番下の行が {{user}}:x:… になっていれば作成できています"],
+      "verify": "一番下に {{user}} が表示されること",
+      "source": "先生のブログ「EC2でユーザディレクトリを開放する」 https://smizunolab.blogspot.com/2023/11/ec2.html （noteには無い手順）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で、先生のブログの確認手順を追加" }]
+    },
+    {
       "id": "ud-conf",
       "title": "userdir.conf の編集",
       "kind": "individual",
@@ -138,6 +156,32 @@
       "verify": "プロンプトが ~/{{public_dir}} になること",
       "source": "note: ユーザーディレクトリの開放",
       "history": [{ "date": "2026-11-17", "change": "初期登録。公開ディレクトリ名を変数化（note値 www と異なる場合は確認必須）" }]
+    },
+    {
+      "id": "ud-index",
+      "title": "{{index_file_name}} の作成",
+      "kind": "individual",
+      "modes": ["bulk", "staged"],
+      "runAs": "{{user}}",
+      "workdir": "/home/{{user}}/{{public_dir}}",
+      "lines": [
+        { "original": "vi index.php", "template": "vi {{index_file_name}}" }
+      ],
+      "fileContent": { "label": "{{index_file_name}} の内容", "content": "{{index_file_content}}" },
+      "guide": [
+        { "text": "上の vi のコマンドを実行すると、ファイルの編集画面（左に ~ が並ぶ）になる。この状態ではまだ文字を入力できない", "img": "img/vi-opened.png" },
+        { "text": "キーボードの「i」キーを押す → 一番下が「-- INSERT --」になれば入力できる", "img": "img/vi-insert.png" },
+        { "text": "上の「{{index_file_name}} の内容」をコピーして貼り付ける" },
+        { "text": "Esc キーを押してから :wq → Enter で保存して終了" },
+        { "text": "下の「作ったページを開く」ボタンで、ブラウザに内容が表示されればOK（index.php / index.html はURLに書かなくても開かれます）" }
+      ],
+      "checkUrl": { "label": "作ったページを開く", "url": "{{site_root}}~{{user}}/" },
+      "variables": { "index_file_name": { "noteValue": "index.php" } },
+      "prerequisites": "公開ディレクトリ（{{public_dir}}）の中にいること",
+      "notes": ["sudo は付けずに、{{user}} のまま作る（ファイルの持ち主を {{user}} にするため）"],
+      "verify": "{{site_root}}~{{user}}/ で内容が表示されること",
+      "source": "先生のブログ「EC2でユーザディレクトリを開放する」 https://smizunolab.blogspot.com/2023/11/ec2.html （noteには無い手順。ファイル名は試験の指定に合わせる）",
+      "history": [{ "date": "2026-11-23", "change": "ユーザーの依頼で、先生のブログの vi index.php を登録（それまでは未登録）。作ったページを開くボタンを追加" }]
     }
   ]
 }
