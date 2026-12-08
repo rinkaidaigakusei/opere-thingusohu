@@ -273,6 +273,8 @@ h3 small { font-size: 13px; font-weight: 400; }
 .auto-panel p { margin: 6px 0; }
 .auto-panel .var-editor { background: #fff; }
 .auto-actions { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.auto-cloudshell { margin-top: 12px; padding: 10px 12px; border: 1px dashed #3a7bd5; border-radius: 6px; background: #f5f9ff; }
+.auto-cloudshell p { margin: 4px 0 8px; }
 .auto-checks { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 6px 0; }
 .auto-check { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; cursor: pointer; }
 .auto-check input { width: 17px; height: 17px; }

@@ -431,6 +431,90 @@
     Clipboard.toast('書き出しました。「課題を自動実行」をダブルクリックすると、このファイルを自動で見つけて実行します');
   }
 
+  /** シェルの '…' で囲む */
+  function shq(s) { return "'" + String(s == null ? '' : s).replace(/'/g, "'\\''") + "'"; }
+
+  /** UTF-8 の文字列を base64 に（日本語を含む設定を、コマンドの中に1行で入れるため） */
+  function b64utf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin);
+  }
+
+  /**
+   * CloudShell に1回貼るだけで「インスタンスを作る → 課題を自動実行 → 提出用のリンクを表示」まで行うコマンド。
+   * PC に Python も Claude も要らない（CloudShell には AWS のコマンド・git・Python が最初から入っている）。
+   * 自動実行のプログラムは GitHub の公開リポジトリから取ってくる。設定（パスワードを含む）は
+   * その人自身の CloudShell の ~/ses にだけ保存される。
+   */
+  const REPO_URL = 'https://github.com/rinkaidaigakusei/opere-thingusohu.git';
+  function buildCloudShellCommand() {
+    const m = state.model;
+    const val = (name) => (VM.byVar(m, name) || {}).value || '';
+    const cfg = buildAutoConfig();
+    const name = val('server_name') || 'ses-server';
+    const key = val('key_pair_name') || name;
+    const lines = [
+      '#!/bin/bash',
+      '# Server Exam Support: CloudShell だけで「インスタンスを作る → 課題を自動実行」する',
+      'NAME=' + shq(name) + '; KEY=' + shq(key) + '; TYPE=' + shq(val('instance_type') || 't2.small') +
+        '; SIZE=' + shq(val('storage_gb') || '30') + '; PORTS=' + shq(val('ports_tcp') || '22 80 443 8888'),
+      'set -e',
+      'cd ~/ses',
+      'echo "[1/4] サーバ $NAME を準備しています..."',
+      'ID=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=$NAME" "Name=instance-state-name,Values=pending,running" --query "Reservations[0].Instances[0].InstanceId" --output text)',
+      'if [ "$ID" != "None" ] && [ -n "$ID" ]; then',
+      '  echo "      $NAME はもう動いているので、これを使います（$ID）"',
+      'else',
+      '  AMI=$(aws ec2 describe-images --owners amazon --filters "Name=name,Values=al2023-ami-2023*-kernel-*-x86_64" "Name=state,Values=available" --query "sort_by(Images,&CreationDate)[-1].ImageId" --output text)',
+      '  if aws ec2 describe-key-pairs --key-names "$KEY" >/dev/null 2>&1; then',
+      '    echo "      キーペア $KEY はもうあります"',
+      '  else',
+      '    aws ec2 create-key-pair --key-name "$KEY" --key-type rsa --key-format pem --query KeyMaterial --output text > "$HOME/$KEY.pem"',
+      '    chmod 400 "$HOME/$KEY.pem"',
+      '    echo "      キーペア $KEY を作りました（$HOME/$KEY.pem）"',
+      '  fi',
+      '  SG=$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$KEY-sg" --query "SecurityGroups[0].GroupId" --output text)',
+      '  if [ "$SG" = "None" ] || [ -z "$SG" ]; then',
+      '    SG=$(aws ec2 create-security-group --group-name "$KEY-sg" --description "Server Exam Support" --query GroupId --output text)',
+      '    for P in $PORTS; do aws ec2 authorize-security-group-ingress --group-id "$SG" --protocol tcp --port "$P" --cidr 0.0.0.0/0 >/dev/null; done',
+      '  fi',
+      '  ID=$(aws ec2 run-instances --image-id "$AMI" --instance-type "$TYPE" --key-name "$KEY" --security-group-ids "$SG" --block-device-mappings "DeviceName=/dev/xvda,Ebs={VolumeSize=$SIZE,VolumeType=gp3}" --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$NAME}]" --query "Instances[0].InstanceId" --output text)',
+      '  echo "      インスタンス $NAME（$TYPE・$SIZE GB・ポート $PORTS）を作りました（$ID）"',
+      'fi',
+      'if [ ! -f "$HOME/$KEY.pem" ]; then',
+      '  echo "✗ このサーバの鍵 $KEY.pem が CloudShell にありません。キーペアを CloudShell 以外で作った場合は、アクション→ファイルのアップロード で $KEY.pem を入れてから、もう一度貼ってください"',
+      '  exit 1',
+      'fi',
+      'echo "      実行中になるまで待っています（1〜2分）..."',
+      'aws ec2 wait instance-running --instance-ids "$ID"',
+      'DNS=$(aws ec2 describe-instances --instance-ids "$ID" --query "Reservations[0].Instances[0].PublicDnsName" --output text)',
+      'echo "      $DNS"',
+      'echo "[2/4] 自動実行のプログラムを用意しています..."',
+      'if [ -d app/.git ]; then git -C app pull -q; else git clone -q --depth 1 ' + REPO_URL + ' app; fi',
+      'python3 -c "import paramiko" 2>/dev/null || python3 -m pip install --user -q paramiko',
+      'echo "[3/4] 課題を自動実行します（全部で10〜15分くらい。止まって見えても、そのまま待ってください）"',
+      'set +e',
+      'python3 app/auto/run.py ses-auto-config.json --host "$DNS" --key "$HOME/$KEY.pem" --wait-ssh 240',
+      'echo',
+      'echo "[4/4] ツールの「接続先」に貼るとき・手で入るときは次の行を使います"',
+      'echo "ssh -i \\"$KEY.pem\\" ec2-user@$DNS"',
+      'echo "（途中で止まったら、原因を直してから同じコマンドをもう一度貼ると、続きから進みます）"',
+      'echo "（試験が終わったら rm -rf ~/ses で設定（パスワード入り）を消してください）"',
+    ];
+    return 'mkdir -p ~/ses && cd ~/ses && echo ' + b64utf8(JSON.stringify(cfg)) + ' | base64 -d > ses-auto-config.json && chmod 600 ses-auto-config.json && cat > ses-run.sh <<\'SES_EOF\'\n' +
+      lines.join('\n') + '\nSES_EOF\nbash ses-run.sh\n';
+  }
+  window.SES.buildCloudShellCommand = () => (state.model ? buildCloudShellCommand() : null);
+
+  async function copyCloudShellCommand() {
+    if (!state.model) return;
+    if (!window.confirm('CloudShell 用の一括コマンドをコピーします。\nパスワードも入っているので、自分の AWS の CloudShell 以外には貼らないでください。よろしいですか？')) return;
+    const ok = await Clipboard.copy(buildCloudShellCommand());
+    Clipboard.toast(ok ? 'コピーしました。AWS の CloudShell に貼り付けて Enter を押してください' : 'コピーできませんでした', ok ? '' : 'error');
+  }
+
   /**
    * 「自動実行に渡す」欄：自動実行プログラムに必要な値をここでまとめて入れて、1回で書き出す。
    * 必要な値は data/tasks.json の auto に書いてある（自動化できた課題が増えたら、そこに足す）。
@@ -462,6 +546,7 @@
     const checks = targets.map((t) => '<label class="auto-check"><input type="checkbox" data-action="auto-select" data-type="' + e(t.type) + '"' +
       (selected.indexOf(t.type) >= 0 ? ' checked' : '') + '> 課題' + t.number + '：' + e(t.name.replace(/^課題\d+：/, '')) + '</label>').join('');
     let ready = selected.length > 0;
+    let readyCS = selected.length > 0;  // CloudShell で全部やるときは ssh の行は要らない（その場でサーバを作るため）
     let tokenLeft = false;
     let emailLeft = false;
     let rows = '';
@@ -475,6 +560,7 @@
       if (/学校の自分のメールアドレス/.test(v.value || '')) emailLeft = true;
       const ok = !!v.value && !hasToken;
       if (!ok) ready = false;
+      if (!ok && n.var !== 'ssh_command') readyCS = false;
       // ssh の行は「接続先」と同じ欄（貼るとパブリックDNSも自動で入る）
       const dataVar = n.var === 'ssh_command' ? 'public_dns' : n.var;
       const multiline = ref && ref.task.fields[ref.key].multiline;
@@ -496,7 +582,11 @@
       '<div class="auto-checks">' + checks + '</div>' +
       (needs.length ? '<div class="var-editor">' + rows + '</div>' : '') +
       '<div class="auto-actions"><button class="btn btn-primary" data-action="export-auto"' + (ready ? '' : ' disabled') + '>🤖 自動実行に渡す（書き出す）</button>' +
-      '<span class="muted small">' + (!selected.length ? '課題を1つ以上選んでください' : ready ? '準備OK' : '未入力の値があります') + '</span></div></details>';
+      '<span class="muted small">' + (!selected.length ? '課題を1つ以上選んでください' : ready ? '準備OK' : '未入力の値があります') + '</span></div>' +
+      '<div class="auto-cloudshell"><strong>☁ PC に何も入れずにやる（CloudShell で全部）</strong>' +
+      '<p class="muted small">AWS の CloudShell に1回貼るだけで、<b>インスタンスの作成 → チェックした課題の自動実行 → 提出用リンクの表示</b>まで進みます。Python・Claude・.pem のダウンロードは要りません（ssh の行も空のままでOK）。サーバ名・キーペア名などは問題文の値を使います。</p>' +
+      '<button class="btn btn-primary" data-action="copy-cloudshell"' + (readyCS ? '' : ' disabled') + '>☁ CloudShell 用の一括コマンドをコピー</button> ' +
+      '<span class="muted small">' + (readyCS ? 'コピー → AWS の CloudShell に貼って Enter' : '未入力の値があります') + '</span></div></details>';
   }
 
   /** 接続先（パブリックDNS）の入力欄。入れると手順書の publicDNS がすべて置き換わる */
@@ -708,6 +798,7 @@
       case 'parse': doParse(); break;
       case 'new-session': startNew(); break;
       case 'export-auto': exportAutoConfig(); break;
+      case 'copy-cloudshell': copyCloudShellCommand(); break;
       case 'clear-all-data': clearAllData(); break;
       case 'manual': doManual(false); break;
       case 'quick': doManual(true); break;

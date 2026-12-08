@@ -4,7 +4,9 @@
   python run.py                       … 質問に答えて課題1を実行
   python run.py ses-auto-config.json  … ツールで書き出した設定を使う
   python run.py --dry-run             … 実際には実行せず、実行するコマンドを表示するだけ
-  python run.py --tasks lamp          … 実行する課題を選ぶ（今は lamp のみ）
+  python run.py --tasks lamp,userdir  … 実行する課題を選ぶ
+  python3 run.py 設定.json --host DNS --key 鍵.pem --wait-ssh 180
+                                      … CloudShell の一括コマンドから使う形（作ったばかりのサーバに、つながるまで待つ）
 """
 import argparse
 import re
@@ -84,6 +86,9 @@ def main():
     ap.add_argument("config", nargs="?", help="ツールで書き出した ses-auto-config.json")
     ap.add_argument("--tasks", default="", help="実行する課題（カンマ区切り。lamp, userdir）。省略時はツールで選んだもの")
     ap.add_argument("--dry-run", action="store_true", help="実行せずにコマンドを表示するだけ")
+    ap.add_argument("--host", default="", help="接続先（パブリックDNS）。設定ファイルの値より優先")
+    ap.add_argument("--key", default="", help=".pem の場所。設定ファイルの ssh の行より優先")
+    ap.add_argument("--wait-ssh", type=int, default=0, help="SSH がつながるまで最大この秒数待つ（作ったばかりのサーバ用）")
     args = ap.parse_args()
 
     # 設定ファイルを指定しなかったときは、ツールで書き出した最新のものを自動で探す
@@ -98,6 +103,11 @@ def main():
             if ans not in ("n", "no", "いいえ"):
                 args.config = latest
     cfg = C.load(args.config)
+    if args.host:
+        cfg.host = args.host
+        cfg.values["public_dns"] = args.host
+    if args.key:
+        cfg.key_path = args.key
     task_types = list(REGISTRY) if (args.dry_run and not args.tasks and not cfg.auto_tasks) else choose_tasks(cfg, args.tasks)
     unknown = [t for t in task_types if t not in REGISTRY]
     if unknown:
@@ -114,11 +124,24 @@ def main():
     else:
         C.ask_missing(cfg, needs)
         print("\n{} に {} で接続します…".format(cfg.host, cfg.user))
-        try:
-            runner = SshRunner(cfg.host, cfg.user, cfg.key_path)
-        except SystemExit:
-            raise
-        except Exception as e:  # noqa: BLE001
+        import time
+        deadline = time.time() + max(0, args.wait_ssh)
+        while True:
+            try:
+                runner = SshRunner(cfg.host, cfg.user, cfg.key_path)
+                break
+            except SystemExit:
+                raise
+            except Exception as e:  # noqa: BLE001
+                if time.time() < deadline:
+                    print("  まだつながりません（サーバの起動中）。10秒後にもう一度…", flush=True)
+                    time.sleep(10)
+                    continue
+                last_error = e
+                runner = None
+                break
+        if runner is None:
+            e = last_error
             sys.exit("接続できませんでした: {}\n・インスタンスが「実行中」か\n・ssh の行（パブリックDNS）が今のものか\n・.pem がこのインスタンスのキーペアのものか\nを確認してください".format(e))
 
     ctx = Context(runner, cfg, log_dir=None if args.dry_run else Path(__file__).resolve().parent / "logs")
