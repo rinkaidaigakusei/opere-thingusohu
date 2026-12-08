@@ -89,9 +89,18 @@ def steps(cfg, prefix="wordpress"):
             if r.ok and r.out.strip() != slug:
                 ctx.run("{} post update {} --post_name={}".format(wp, pid, q(slug)), user=user)
         else:
-            b64 = __import__("base64").b64encode(tiny_png()).decode("ascii")
-            img = "/tmp/ses-{}.png".format(user)
-            r = ctx.run("echo {} | base64 -d > {} && {} media import {} --porcelain".format(b64, img, wp, img), user=user, quiet=True)
+            # ツールで選んだ画像があればそれを、無ければ単色の PNG を作って載せる
+            chosen = cfg.get("wordpress_image_b64")
+            b64 = chosen or __import__("base64").b64encode(tiny_png()).decode("ascii")
+            ext = (cfg.get("wordpress_image_ext") or "jpg") if chosen else "png"
+            img = "/tmp/ses-{}.{}".format(user, ext)
+            if chosen:
+                ctx.say("   ツールで選んだ画像（{}・約 {} KB）を使います".format(cfg.get("wordpress_image_name") or "画像", len(b64) * 3 // 4 // 1024))
+            # 1回のコマンドに入れられる長さには上限があるので、少しずつ書き込んでから戻す
+            part = "/tmp/ses-{}.b64".format(user)
+            for i in range(0, len(b64), 60000):
+                ctx.run("printf %s {} {} {}".format(b64[i:i + 60000], ">" if i == 0 else ">>", part), user=user, quiet=True)
+            r = ctx.run("base64 -d {} > {} && rm -f {} && {} media import {} --porcelain".format(part, img, part, wp, img), user=user, quiet=True)
             if not r.ok:
                 raise StepFailed("画像を WordPress に取り込めませんでした: " + (r.out or "")[-300:])
             aid = r.out.strip().splitlines()[-1]

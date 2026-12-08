@@ -17,11 +17,24 @@ TITLE = "課題5：Jupyter Notebook（インストール・パスワード・起
 JUPYTER = "$HOME/.local/bin/jupyter"
 
 
-def notebook_json():
+DEFAULT_PROGRAM = 'print("Hello, Jupyter!")\ntotal = sum(range(1, 11))\nprint("1から10までの合計:", total)'
+
+# 実行結果（print の出力など）を表示する小さなプログラム
+SHOW_OUTPUTS = ("import json\n"
+                "nb = json.load(open('hello.ipynb'))\n"
+                "for c in nb['cells']:\n"
+                "    for o in c.get('outputs', []):\n"
+                "        print(''.join(o.get('text', '')).rstrip())")
+
+
+def notebook_json(program=""):
+    """ノートブックを作る。program はツールで書いた Python（空なら DEFAULT_PROGRAM）"""
+    code = (program or DEFAULT_PROGRAM).replace("\r\n", "\n").strip("\n")
+    lines = code.split("\n")
     cells = [
         {"cell_type": "markdown", "metadata": {}, "source": ["# Server Exam Support の確認用ノートブック"]},
         {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
-         "source": ["print(\"Hello, Jupyter!\")\n", "total = sum(range(1, 11))\n", "print(\"1から10までの合計:\", total)"]},
+         "source": [line + "\n" for line in lines[:-1]] + lines[-1:]},
     ]
     return json.dumps({"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}},
                        "nbformat": 4, "nbformat_minor": 5}, ensure_ascii=False)
@@ -73,9 +86,10 @@ def steps(cfg):
              user=user, skip_if=running, action=wait_running,
              note="note の jupyter notebook --ip='0.0.0.0' & に、SSH を切っても止まらない設定を付けたもの"),
         Step("program", "ノートブック hello.ipynb を作って Python プログラムを実行",
-             ["cd && printf '%s' {} > hello.ipynb".format(q(notebook_json())),
+             ["cd && printf '%s' {} > hello.ipynb".format(q(notebook_json(cfg.get("jupyter_program")))),
+              # プログラムにエラーがあれば、ここで止まる（エラーの内容が画面に出る）
               "cd && {} nbconvert --to notebook --execute --inplace hello.ipynb".format(JUPYTER),
-              "cd && grep -o 'Hello, Jupyter!' hello.ipynb | head -1"],
+              "cd && python3 -c {}".format(q(SHOW_OUTPUTS))],
              user=user, note="問題文の「Jupyter ファイルを作成し、簡単な Python プログラムを実行しておくこと」"),
         Step("verify", "PC から Jupyter を開けるか確認", http=(url, "Jupyter"),
              link_label="提出するURL（Jupyter Notebook）", link_note="hello.ipynb を作って実行済み", link_creds=[("パスワード", pw, True)]),

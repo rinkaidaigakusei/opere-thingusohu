@@ -53,6 +53,7 @@
       screen: state.screen,
       current: state.current,
       autoSelected: state.autoSelected || {},
+      autoExtras: state.autoExtras || {},
     });
     renderSaveStatus(ok);
   }
@@ -90,6 +91,7 @@
       state.dirty = false;
       state.current = Number(s.current) || 0;
       state.autoSelected = s.autoSelected || {};
+      state.autoExtras = s.autoExtras || {};
       recompute();
       state.finalPlan = s.generated ? state.plan : null;
       document.getElementById('problem-text').value = state.problemText;
@@ -114,7 +116,7 @@
     if (state.model) Progress.clear(state.model.examKey);
     SaveStore.clear();
     Memo.clearAll();
-    Object.assign(state, { model: null, plan: null, finalPlan: null, parsed: null, problemText: '', prog: { done: {}, confirmations: {} }, reviewed: false, dirty: false, current: 0, openSections: {}, editingMemo: null, autoSelected: {} });
+    Object.assign(state, { model: null, plan: null, finalPlan: null, parsed: null, problemText: '', prog: { done: {}, confirmations: {} }, reviewed: false, dirty: false, current: 0, openSections: {}, editingMemo: null, autoSelected: {}, autoExtras: {} });
     document.getElementById('problem-text').value = '';
     document.getElementById('review').innerHTML = '';
     document.getElementById('procedure').innerHTML = '';
@@ -221,6 +223,7 @@
       !window.confirm('今の作業の保存を、この新しい内容で上書きします。よろしいですか？\n（今の作業の値・パスワードは消えます。完了チェックは問題ごとに残ります）')) return;
     state.parsed = parsed;
     state.autoSelected = {}; // 新しい問題では、自動実行の課題は全部「やる」から
+    state.autoExtras = {};   // 選んだ画像・Jupyter のプログラムも新しい問題ではリセット
     state.model = VM.build(parsed, state.defs);
     state.prog = Progress.load(parsed.examKey);
     state.finalPlan = null;
@@ -407,6 +410,10 @@
     const m = state.model;
     const vars = {};
     Object.keys(m.vars).forEach((name) => { vars[name] = VM.byVar(m, name).value; });
+    // ツールで選んだ WordPress の画像と、Jupyter で実行するプログラム（空なら自動実行側で用意したものを使う）
+    const ex = state.autoExtras || {};
+    if (ex.wpImage) { vars.wordpress_image_b64 = ex.wpImage.b64; vars.wordpress_image_ext = 'jpg'; vars.wordpress_image_name = ex.wpImage.name; }
+    if (ex.jupyterCode && ex.jupyterCode.trim()) vars.jupyter_program = ex.jupyterCode;
     return {
       version: 1,
       exportedAt: new Date().toISOString(),
@@ -498,10 +505,15 @@
       'set +e',
       'python3 app/auto/run.py ses-auto-config.json --host "$DNS" --key "$HOME/$KEY.pem" --wait-ssh 240',
       'echo',
+      '# リンク一覧.html（パスワード入り）は CloudShell の中にできるので、ダウンロードしやすい名前でホームに置く',
+      'if [ -f app/auto/logs/リンク一覧.html ]; then',
+      '  cp app/auto/logs/リンク一覧.html "$HOME/links.html"',
+      '  echo "📄 コピーボタン付きのリンク一覧（パスワード入り）: 右上の「アクション」→「ファイルのダウンロード」で links.html と入れてダウンロード → ダブルクリックで開く"',
+      'fi',
       'echo "[4/4] ツールの「接続先」に貼るとき・手で入るときは次の行を使います"',
       'echo "ssh -i \\"$KEY.pem\\" ec2-user@$DNS"',
       'echo "（途中で止まったら、原因を直してから同じコマンドをもう一度貼ると、続きから進みます）"',
-      'echo "（試験が終わったら rm -rf ~/ses で設定（パスワード入り）を消してください）"',
+      'echo "（試験が終わったら rm -rf ~/ses ~/links.html で設定とリンク一覧（パスワード入り）を消してください）"',
     ];
     return 'mkdir -p ~/ses && cd ~/ses && echo ' + b64utf8(JSON.stringify(cfg)) + ' | base64 -d > ses-auto-config.json && chmod 600 ses-auto-config.json && cat > ses-run.sh <<\'SES_EOF\'\n' +
       lines.join('\n') + '\nSES_EOF\nbash ses-run.sh\n';
@@ -579,7 +591,7 @@
     });
     box.innerHTML = '<details class="auto-panel"' + (state.autoPanelOpen === false ? '' : ' open') + '><summary>🤖 自動実行に渡す <span class="muted small">（' + selected.length + '/' + targets.length + ' 課題を実行）</span></summary>' +
       '<p class="muted small">自動で実行する課題にチェックを入れ、必要な値をまとめて入れて「自動実行に渡す」を押すと、設定ファイルが書き出されます。そのあと「課題を自動実行」をダブルクリックすれば、ファイルを自動で見つけて、チェックした課題だけを実行します。値はこのツールと書き出したファイルに記録として残ります。</p>' +
-      '<div class="auto-checks">' + checks + '</div>' +
+      '<div class="auto-checks">' + checks + '</div>' + autoExtrasHtml(selected) +
       (needs.length ? '<div class="var-editor">' + rows + '</div>' : '') +
       '<div class="auto-actions"><button class="btn btn-primary" data-action="export-auto"' + (ready ? '' : ' disabled') + '>🤖 自動実行に渡す（書き出す）</button>' +
       '<span class="muted small">' + (!selected.length ? '課題を1つ以上選んでください' : ready ? '準備OK' : '未入力の値があります') + '</span></div>' +
@@ -587,6 +599,53 @@
       '<p class="muted small">AWS の CloudShell に1回貼るだけで、<b>インスタンスの作成 → チェックした課題の自動実行 → 提出用リンクの表示</b>まで進みます。Python・Claude・.pem のダウンロードは要りません（ssh の行も空のままでOK）。サーバ名・キーペア名などは問題文の値を使います。</p>' +
       '<button class="btn btn-primary" data-action="copy-cloudshell"' + (readyCS ? '' : ' disabled') + '>☁ CloudShell 用の一括コマンドをコピー</button> ' +
       '<span class="muted small">' + (readyCS ? 'コピー → AWS の CloudShell に貼って Enter' : '未入力の値があります') + '</span></div></details>';
+  }
+
+  /** 「自動実行に渡す」欄の、WordPress の画像と Jupyter のプログラムの欄 */
+  const DEFAULT_JUPYTER = 'print("Hello, Jupyter!")\ntotal = sum(range(1, 11))\nprint("1から10までの合計:", total)';
+  function autoExtrasHtml(selected) {
+    const ex = state.autoExtras || {};
+    let h = '';
+    if (selected.indexOf('wordpress') >= 0) {
+      const img = ex.wpImage;
+      h += '<div class="auto-extra"><span class="var-label">課題4：記事に載せる画像<small>任意</small></span><div>' +
+        (img ? '<img class="auto-thumb" src="data:image/jpeg;base64,' + img.b64 + '" alt=""> <span class="small">' + e(img.name) + '（' + img.w + '×' + img.h + '・約 ' + Math.round(img.b64.length * 3 / 4 / 1024) + ' KB）</span> ' +
+          '<button class="btn small-btn" data-action="auto-image-clear">選び直す／やめる</button>'
+          : '<input type="file" accept="image/*" data-action="auto-image"> <span class="muted small">選ばなければ、単色の画像を自動で作って載せます</span>') +
+        '<div class="muted small">大きい画像は、自動で横幅 800px までに縮めて JPEG にします（問題文の「容量制限に注意」対策）</div></div></div>';
+    }
+    if (selected.indexOf('jupyter') >= 0) {
+      h += '<div class="auto-extra"><span class="var-label">課題5：Jupyter で実行するプログラム<small>任意・Python</small></span><div>' +
+        '<textarea rows="4" spellcheck="false" data-action="auto-jupyter-code" placeholder="' + e(DEFAULT_JUPYTER) + '">' + e(ex.jupyterCode || '') + '</textarea>' +
+        '<div class="muted small">空のままなら、薄い字のプログラムを実行します。エラーになるプログラムだと、自動実行はそこで止まります</div></div></div>';
+    }
+    return h;
+  }
+
+  /** 選んだ画像を、横幅 800px までの JPEG に縮めて覚える */
+  function loadAutoImage(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const scale = Math.min(1, 800 / Math.max(im.width, im.height));
+        const w = Math.max(1, Math.round(im.width * scale)), h = Math.max(1, Math.round(im.height * scale));
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const g = cv.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);  // 透明な部分は白に
+        g.drawImage(im, 0, 0, w, h);
+        const b64 = cv.toDataURL('image/jpeg', 0.85).split(',')[1];
+        state.autoExtras = Object.assign({}, state.autoExtras, { wpImage: { name: file.name, w, h, b64 } });
+        persistSoon();
+        renderAutoPanel();
+        Clipboard.toast('画像を選びました（約 ' + Math.round(b64.length * 3 / 4 / 1024) + ' KB）');
+      };
+      im.onerror = () => Clipboard.toast('画像として読み込めませんでした', 'error');
+      im.src = reader.result;
+    };
+    reader.readAsDataURL(file);
   }
 
   /** 接続先（パブリックDNS）の入力欄。入れると手順書の publicDNS がすべて置き換わる */
@@ -730,6 +789,11 @@
 
   document.addEventListener('input', (ev) => {
     const t = ev.target;
+    if (t.dataset && t.dataset.action === 'auto-jupyter-code') {
+      state.autoExtras = Object.assign({}, state.autoExtras, { jupyterCode: t.value });
+      persistSoon();
+      return;
+    }
     if (!t.dataset || t.dataset.action !== 'edit-var') return;
     clearTimeout(varTimer);
     varTimer = setTimeout(() => applyVarEdit(t), 350);
@@ -758,6 +822,7 @@
     const t = ev.target;
     const a = t.dataset && t.dataset.action;
     if (a === 'edit') onEdit(t);
+    else if (a === 'auto-image') loadAutoImage(t.files && t.files[0]);
     else if (a === 'auto-select') {
       // 自動実行で「やる／やらない」
       state.autoSelected = Object.assign({}, state.autoSelected, { [t.dataset.type]: t.checked });
@@ -799,6 +864,7 @@
       case 'new-session': startNew(); break;
       case 'export-auto': exportAutoConfig(); break;
       case 'copy-cloudshell': copyCloudShellCommand(); break;
+      case 'auto-image-clear': state.autoExtras = Object.assign({}, state.autoExtras, { wpImage: null }); persistSoon(); renderAutoPanel(); break;
       case 'clear-all-data': clearAllData(); break;
       case 'manual': doManual(false); break;
       case 'quick': doManual(true); break;

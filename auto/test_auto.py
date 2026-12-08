@@ -312,6 +312,19 @@ eq("課題5: pip install notebook", "pip install notebook" in jcmds, True)
 eq("課題5: パスワードは設定ファイルへ", any("jupyter_server_config.json" in c and "Jp12@x" in c for c in jcmds), True)
 eq("課題5: SSH を切っても止まらない起動", any("setsid nohup" in c and "--ip='0.0.0.0'" in c for c in jcmds), True)
 eq("課題5: ノートブックを実行", any("nbconvert --to notebook --execute" in c for c in jcmds), True)
+eq("課題5: プログラムが空なら用意したもの", any("Hello, Jupyter!" in c for c in jcmds), True)
+mine = C.Config(host=DNS, values=dict(allv, jupyter_program="x = 6 * 7\nprint('answer', x)"))
+mcmds = [c for s in jupyter.steps(mine) for c in s.cmds]
+eq("課題5: ツールで書いたプログラムを使う", any("x = 6 * 7" in c for c in mcmds) and not any("Hello, Jupyter!" in c for c in mcmds), True)
+
+# 課題4：ツールで選んだ画像を、少しずつ書き込んでから取り込む（1回のコマンドの長さの上限があるため）
+import base64 as _b64  # noqa: E402
+big = _b64.b64encode(bytes(range(256)) * 400).decode("ascii")  # 約 136KB（3回に分かれる）
+wf2 = WFake()
+run_task(wordpress, wf2, C.Config(host=DNS, values=dict(allv, wordpress_image_b64=big, wordpress_image_ext="jpg", wordpress_image_name="cat.jpg")))
+parts = [c for c in wf2.commands if "/tmp/ses-taro.b64" in c and "printf %s" in c]
+eq("課題4: 選んだ画像を分けて書き込む", (len(parts), ">> /tmp" in parts[1], all(len(c) < 70000 for c in parts)), (3, True, True))
+eq("課題4: 選んだ画像（jpg）を取り込む", any("base64 -d /tmp/ses-taro.b64 > /tmp/ses-taro.jpg" in c and "media import" in c for c in wf2.commands), True)
 
 # 実行する課題の選び方（ツールのチェックボックス）
 import run as R  # noqa: E402

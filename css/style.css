@@ -377,3 +377,7 @@ body.memo-open main { margin-right: 370px; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.warn { background: var(--bad); }
+.auto-extra { display: grid; grid-template-columns: 210px 1fr; gap: 6px 12px; align-items: start; margin: 8px 0; padding: 8px 10px; background: #fff; border: 1px solid #e3e6ea; border-radius: 6px; }
+.auto-extra textarea { width: 100%; font-family: Consolas, monospace; font-size: 13px; }
+.auto-thumb { max-width: 120px; max-height: 80px; vertical-align: middle; border: 1px solid #ddd; border-radius: 4px; }
+@media (max-width: 700px) { .auto-extra { grid-template-columns: 1fr; } }
