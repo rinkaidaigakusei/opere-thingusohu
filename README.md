@@ -59,4 +59,5 @@ wp-admin の Basic認証・Docker などは、まだ「テンプレート未登�
 
 ## 開発者向け
 
-[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（ファイル構成・テスト・テンプレートの追加方法）
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（ファイル構成・テスト・テンプレートの追加方法）
+- [docs/SPEC.md](docs/SPEC.md)（仕様書：できること・動き方・守っているルール）
