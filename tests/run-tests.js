@@ -259,6 +259,28 @@ eq('判読不能があれば警告', load(AI_PLAIN.replace('Sample01@」とす�
 eq('プロンプトのファイルがある', fs.readFileSync(path.join(root, 'data/ai-prompt.txt'), 'utf8').includes('課題 番号:'), true);
 
 // ------------------------------------------------------------------
+// リンク一覧（自動実行のあと、ツールからダウンロードする links.html）
+// 自動実行（Python）と同じ並び・名前かは auto/test_auto.py が確かめる
+// ------------------------------------------------------------------
+console.log('■ リンク一覧');
+const LP = require(path.join(root, 'js/links-page.js'));
+eq('記事の名前（英数字とハイフン）', LP.asciiSlug('Mogi 9425999'), 'mogi-9425999');
+eq('記事の名前（日本語だけなら post-ユーザー）', LP.asciiSlug('日本語のタイトル', 'post-taro'), 'post-taro');
+eq('表示される文字（PHP の行は飛ばす）', LP.expectText('<?php phpinfo();?>\n<h1>Welcome 9425999</h1>'), 'Welcome 9425999');
+const lvars = { mysql_root_password: 'Pw12@xyz', linux_user: 'kaiyou', linux_password: 'Pw12@xyz', index_file_name: 'index.php', index_file_content: 'Welcome 9425999',
+  basic_auth_owner: 'kaiyou', basic_auth_dir: 'member', basic_auth_id: 'member01', basic_auth_password: 'Bp<&>"\'',
+  wordpress_user: 'kaiyou', wordpress_post_title: 'Mogi 9425999', wordpress_login_user: 'wp9425999', wordpress_password: 'Wp12@x', jupyter_port: '8888', jupyter_password: 'Jp12@x' };
+const ll = LP.build(lvars, ['jupyter', 'lamp', 'userdir', 'basic', 'wordpress'], dns);
+eq('リンク一覧: 課題の順番は自動実行と同じ', ll.map((l) => l.task.slice(0, 3)).filter((t, i, a) => a.indexOf(t) === i), ['課題1', '課題2', '課題3', '課題4', '課題5']);
+eq('リンク一覧: ★提出URL', ll.filter((l) => l.submit).map((l) => l.url), ['http://' + dns + '/phpMyAdmin/', 'http://' + dns + '/~kaiyou/', 'http://' + dns + '/~kaiyou/member/',
+  'http://' + dns + '/~kaiyou/wordpress/?name=mogi-9425999', 'http://' + dns + ':8888/']);
+eq('リンク一覧: 選んだ課題だけ', LP.build(lvars, ['lamp'], dns).length, 2);
+const lhtml = LP.html(ll, '模擬試験');
+eq('ページ: パスワードは ●●● で隠す（type=password）と「表示」', /type="password" value="Pw12@xyz"/.test(lhtml) && lhtml.includes('<button onclick="sw(this)">表示</button>'), true);
+eq('ページ: 記号入りのパスワードもこわれない', lhtml.includes('value="Bp&lt;&amp;&gt;&quot;&#x27;"'), true);
+eq('ページ: 外部の読み込みが無い', /<script src|<link |https?:\/\/(?!ec2-)/.test(lhtml.replace(/http:\/\/ec2-[^"]+/g, '')), false);
+
+// ------------------------------------------------------------------
 // 過去問（あれば）
 // ------------------------------------------------------------------
 let F = null, examTests = null;

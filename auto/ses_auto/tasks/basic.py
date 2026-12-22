@@ -50,7 +50,7 @@ def steps(cfg):
             raise StepFailed("フォルダの中身（ファイル一覧）が見えてしまいます。DirectoryIndex の設定を確認してください")
         ctx.say("   ✓ 提出するURL: " + base_url)
         creds = [("ID", bid, False), ("パスワード", bpw, True)]
-        ctx.link("提出するURL（Basic認証をかけたフォルダ）", base_url, "開くと Forbidden（一覧が出ない）なら正しい", submit=True, creds=creds)
+        ctx.link("提出するURL（Basic認証をかけたフォルダ）", base_url, "開くと先に ID・パスワードを聞かれる（正しい動き）→ 入れると Forbidden（一覧が出ない）なら正しい", submit=True, creds=creds)
         ctx.link("認証をかけたページ（secure.html）", base_url + "secure.html", "", creds=creds)
 
     q_owner = shlex.quote(owner)

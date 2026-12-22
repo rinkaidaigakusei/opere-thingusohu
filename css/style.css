@@ -305,6 +305,7 @@ h3 small { font-size: 13px; font-weight: 400; }
 .conn-row input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: 14px; }
 .conn-info { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .conn-info .btn-copy { padding: 2px 10px; min-width: 0; }
+.conn-links { margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .conn-cmds { margin-top: 8px; }
 .conn-cmds .cmd-row { margin: 4px 0; }
 .conn-cmds p { margin: 2px 0 0; }

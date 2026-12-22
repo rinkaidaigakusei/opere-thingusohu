@@ -438,6 +438,35 @@
     Clipboard.toast('書き出しました。「課題を自動実行」をダブルクリックすると、このファイルを自動で見つけて実行します');
   }
 
+  /**
+   * 自動実行が終わったあとの「リンク一覧（パスワード入り）」を、このブラウザの中だけで作ってダウンロードする。
+   * 中身は CloudShell の「リンク一覧.html」と同じ（js/links-page.js）。外部には送らない。
+   */
+  /** リンク一覧に要る値のうち、まだ入っていないもの（ssh の行は「接続先」で入れるので除く） */
+  function linksMissing(auto) {
+    return auto.needs.filter((n) => n.var !== 'ssh_command' && !(VM.byVar(state.model, n.var) || {}).value);
+  }
+
+  function downloadLinksPage() {
+    if (!state.model) return;
+    const missing = linksMissing(autoNeeds());
+    if (missing.length) { Clipboard.toast('未入力の値があります：' + missing.map((n) => n.label).join('・'), 'error'); return; }
+    const cfg = buildAutoConfig();
+    const dns = cfg.vars.public_dns;
+    if (!dns || /publicDNS/.test(dns)) { Clipboard.toast('先に「接続先」に ssh の行を貼ってください', 'error'); return; }
+    const links = window.SES.LinksPage.build(cfg.vars, cfg.autoTasks, dns);
+    if (!links.length) { Clipboard.toast('自動実行する課題が選ばれていません', 'error'); return; }
+    if (!window.confirm('リンク一覧（links.html）をダウンロードします。\nパスワードも入っているので、自分の PC だけで使い、人に送らないでください。よろしいですか？')) return;
+    const blob = new Blob([window.SES.LinksPage.html(links, cfg.title)], { type: 'text/html' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'links.html';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    Clipboard.toast('ダウンロードしました。links.html をダブルクリックで開いてください');
+  }
+
   /** シェルの '…' で囲む */
   function shq(s) { return "'" + String(s == null ? '' : s).replace(/'/g, "'\\''") + "'"; }
 
@@ -482,11 +511,25 @@
       '    chmod 400 "$HOME/$KEY.pem"',
       '    echo "      キーペア $KEY を作りました（$HOME/$KEY.pem）"',
       '  fi',
-      '  SG=$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$KEY-sg" --query "SecurityGroups[0].GroupId" --output text)',
+      '  # セキュリティグループ：あればそれを使う。探して見つからなくても「もうある（Duplicate）」と言われたら、名前で取り直して続ける',
+      '  SG=$(aws ec2 describe-security-groups --filters "Name=group-name,Values=$KEY-sg" --query "SecurityGroups[0].GroupId" --output text 2>/dev/null || true)',
       '  if [ "$SG" = "None" ] || [ -z "$SG" ]; then',
-      '    SG=$(aws ec2 create-security-group --group-name "$KEY-sg" --description "Server Exam Support" --query GroupId --output text)',
-      '    for P in $PORTS; do aws ec2 authorize-security-group-ingress --group-id "$SG" --protocol tcp --port "$P" --cidr 0.0.0.0/0 >/dev/null; done',
+      '    if SG=$(aws ec2 create-security-group --group-name "$KEY-sg" --description "Server Exam Support" --query GroupId --output text 2>"$HOME/ses/sg-error.txt"); then',
+      '      echo "      セキュリティグループ $KEY-sg を作りました（$SG）"',
+      '    else',
+      '      SG=$(aws ec2 describe-security-groups --group-names "$KEY-sg" --query "SecurityGroups[0].GroupId" --output text 2>/dev/null || true)',
+      '      if [ "$SG" = "None" ] || [ -z "$SG" ]; then',
+      '        cat "$HOME/ses/sg-error.txt"',
+      '        echo "✗ セキュリティグループ $KEY-sg を作れず、見つけることもできませんでした。EC2 →（左の一覧）セキュリティグループ で $KEY-sg を選び「アクション」→「セキュリティグループを削除」してから、もう一度貼ってください"',
+      '        exit 1',
+      '      fi',
+      '      echo "      セキュリティグループ $KEY-sg はもうあるので、これを使います（$SG）"',
+      '    fi',
+      '  else',
+      '    echo "      セキュリティグループ $KEY-sg はもうあるので、これを使います（$SG）"',
       '  fi',
+      '  # ポートを開ける（もう開いているポートは「もうある」と言われるだけなので、気にせず進む）',
+      '  for P in $PORTS; do aws ec2 authorize-security-group-ingress --group-id "$SG" --protocol tcp --port "$P" --cidr 0.0.0.0/0 >/dev/null 2>&1 || true; done',
       '  ID=$(aws ec2 run-instances --image-id "$AMI" --instance-type "$TYPE" --key-name "$KEY" --security-group-ids "$SG" --block-device-mappings "DeviceName=/dev/xvda,Ebs={VolumeSize=$SIZE,VolumeType=gp3}" --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$NAME}]" --query "Instances[0].InstanceId" --output text)',
       '  echo "      インスタンス $NAME（$TYPE・$SIZE GB・ポート $PORTS）を作りました（$ID）"',
       'fi',
@@ -505,13 +548,29 @@
       'set +e',
       'python3 app/auto/run.py ses-auto-config.json --host "$DNS" --key "$HOME/$KEY.pem" --wait-ssh 240',
       'echo',
-      '# リンク一覧.html（パスワード入り）は CloudShell の中にできるので、ダウンロードしやすい名前でホームに置く',
-      'if [ -f app/auto/logs/リンク一覧.html ]; then',
-      '  cp app/auto/logs/リンク一覧.html "$HOME/links.html"',
-      '  echo "📄 コピーボタン付きのリンク一覧（パスワード入り）: 右上の「アクション」→「ファイルのダウンロード」で links.html と入れてダウンロード → ダブルクリックで開く"',
-      'fi',
       'echo "[4/4] ツールの「接続先」に貼るとき・手で入るときは次の行を使います"',
       'echo "ssh -i \\"$KEY.pem\\" ec2-user@$DNS"',
+      '# リンク一覧.html（パスワード入り）は CloudShell の中にできるので、ダウンロードしやすい名前でホームに置き、受け取り方を枠で囲んで出す',
+      'if [ -f app/auto/logs/リンク一覧.html ]; then',
+      '  cp app/auto/logs/リンク一覧.html "$HOME/links.html"',
+      '  echo',
+      '  echo "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"',
+      '  echo "┃ 📄 リンク一覧（★提出URL・ID・パスワード入り）の受け取り方"',
+      '  echo "┃"',
+      '  echo "┃ 【B】CloudShell からダウンロード"',
+      '  echo "┃   1. CloudShell の右上「アクション」→「ファイルのダウンロード」"',
+      '  echo "┃   2. ファイルのパスの欄に、次の1行をコピーして貼る → 「ダウンロード」"',
+      '  echo "┃"',
+      '  echo "links.html"',
+      '  echo "┃"',
+      '  echo "┃      （見つからないと出たら、代わりに $HOME/links.html を貼る）"',
+      '  echo "┃   3. ダウンロードした links.html をダブルクリックで開く"',
+      '  echo "┃"',
+      '  echo "┃ 【A】ツールからダウンロード（CloudShell のダウンロードがうまくいかないとき）"',
+      '  echo "┃   上の ssh -i … の行をツールの「接続先」に貼る →「📄 リンク一覧をダウンロード」"',
+      '  echo "┃   （同じ一覧ができます。パスワードはツールに入れた値を使います）"',
+      '  echo "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"',
+      'fi',
       'echo "（途中で止まったら、原因を直してから同じコマンドをもう一度貼ると、続きから進みます）"',
       'echo "（試験が終わったら rm -rf ~/ses ~/links.html で設定とリンク一覧（パスワード入り）を消してください）"',
     ];
@@ -738,6 +797,15 @@
     const cur = currentStepInfo();
     const link = document.getElementById('memo-link');
     if (!link) return;
+      const auto = autoNeeds();
+      if (auto.selected.length) {
+        const missing = linksMissing(auto);
+        h += '<div class="conn-links"><button class="btn btn-primary" data-action="download-links"' + (missing.length ? ' disabled' : '') + '>📄 リンク一覧をダウンロード</button> ' +
+          '<span class="muted small">' + (missing.length
+            ? '「🤖 自動実行に渡す」に未入力の値があります（' + e(missing.slice(0, 3).map((n) => n.label).join('・')) + (missing.length > 3 ? ' など ' + missing.length + ' 個' : '') + '）'
+            : '自動実行（☁ CloudShell 一括・🤖）が終わったら押すと、★提出URL・ID・パスワード入りの links.html ができます（' +
+              auto.selected.length + ' 課題分。このブラウザの中だけで作り、どこにも送りません）') + '</span></div>';
+      }
     link.disabled = !cur;
     link.parentElement.title = cur ? cur.label : '手順書のステップ表示を開いているときに紐づけできます';
   }
@@ -906,6 +974,7 @@
         break;
       }
       case 'memo-jump': {
+      renderConnBar();  // 「📄 リンク一覧をダウンロード」の対象の課題も変わる
         const idx = state.finalPlan ? flatSteps().findIndex((x) => x.step.uid === t.dataset.uid) : -1;
         if (idx < 0) { Clipboard.toast('現在の表示モードにはこのステップがありません', 'warn'); break; }
         state.current = idx; state.view = 'step'; saveUiPrefs(); goto('procedure');
@@ -942,6 +1011,7 @@
         enableTabs();
         goto('procedure');
         break;
+      case 'download-links': downloadLinksPage(); break;
       case 'set-view': state.view = t.dataset.view; saveUiPrefs(); renderProcedure(); break;
       case 'set-mode': rememberOpenSections(); state.mode = t.dataset.mode; saveUiPrefs(); renderProcedure(); break;
       case 'goto-step': state.current = Number(t.dataset.index); renderProcedure(); window.scrollTo(0, 0); break;

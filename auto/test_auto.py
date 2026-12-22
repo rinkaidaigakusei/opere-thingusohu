@@ -326,6 +326,55 @@ parts = [c for c in wf2.commands if "/tmp/ses-taro.b64" in c and "printf %s" in 
 eq("課題4: 選んだ画像を分けて書き込む", (len(parts), ">> /tmp" in parts[1], all(len(c) < 70000 for c in parts)), (3, True, True))
 eq("課題4: 選んだ画像（jpg）を取り込む", any("base64 -d /tmp/ses-taro.b64 > /tmp/ses-taro.jpg" in c and "media import" in c for c in wf2.commands), True)
 
+# リンク一覧：ツール（js/links-page.js）がブラウザの中で作る一覧が、自動実行の一覧と同じになるか（node があるときだけ）
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from ses_auto import links as L  # noqa: E402
+NODE = shutil.which("node")
+if NODE:
+    class WDate(WFake):
+        """本番と同じく、記事の URL が日付入りになる"""
+        def run(self, cmd, timeout=0, quiet=False, on_line=None):
+            if "get_permalink" in cmd:
+                self.commands.append(cmd)
+                return Result(0, "http://{}/~taro/wordpress/index.php/2026/12/22/helloworld-9425001/\n".format(DNS))
+            return super().run(cmd, timeout, quiet, on_line)
+
+    B.http_auth = fake_auth
+    W.http_auth = lambda url, user=None, password=None, timeout=15: (200, "HelloWorld 9425001")
+    EE.http_get = lambda url, timeout=15: (200, "It works! phpMyAdmin HelloWorld 9425001 <title>9425001</title> Jupyter")
+    py_links = []
+    for mod, fake in ((lamp, FakeServer()), (userdir, UFake()), (basic, UFake()), (wordpress, WDate()), (jupyter, FakeServer())):
+        py_links += run_task(mod, fake).links
+    js = ("const LP=require(process.argv[1]);const a=JSON.parse(require('fs').readFileSync(0,'utf8'));"
+          "const l=LP.build(a.vars,a.tasks,a.host);process.stdout.write(JSON.stringify({links:l,html:LP.html(a.links||l,a.title)}))")
+    page_js = Path(__file__).resolve().parent.parent / "js" / "links-page.js"
+
+    def node(payload):
+        r = subprocess.run([NODE, "-e", js, str(page_js)], input=json.dumps(payload), capture_output=True, encoding="utf-8")
+        return json.loads(r.stdout)
+
+    tasks5 = ["lamp", "userdir", "basic", "wordpress", "jupyter"]
+    js_links = node({"vars": allv, "tasks": tasks5, "host": DNS})["links"]
+    slug = W.ascii_slug(allv["wordpress_post_title"])
+    eq("リンク一覧: 記事の名前（Python と JS）", slug, "helloworld-9425001")
+    wp_js = [x["url"] for x in js_links if "?name=" in x["url"]]
+    eq("リンク一覧: ツールの記事URLは ?name=名前", wp_js, ["http://{}/~taro/wordpress/?name={}".format(DNS, slug)])
+    # 記事の URL だけは、日付の入った本物の URL と ?name= の違いがあるので、そろえてから比べる
+    as_py = [(x["task"], x["label"], x["url"].replace("?name=" + slug, "index.php/2026/12/22/{}/".format(slug)), x["note"], x["submit"],
+              [tuple(c) for c in x["creds"]]) for x in js_links]
+    eq("リンク一覧: ツールと自動実行で同じ（課題・名前・URL・メモ・★・ID とパスワード）", as_py, [(t, lb, u, n, s, list(c)) for t, lb, u, n, s, c in py_links])
+    # 同じリンクを渡せば、ページ（HTML）も1文字も違わない
+    with tempfile.TemporaryDirectory() as d:
+        c5 = Context(FakeServer(), acfg)
+        c5.links = py_links
+        py_html = L.write_html(c5, d, "模擬試験").read_text(encoding="utf-8")
+    js_html = node({"vars": allv, "tasks": tasks5, "host": DNS, "title": "模擬試験",
+                    "links": [{"task": t, "label": lb, "url": u, "note": n, "submit": s, "creds": c} for t, lb, u, n, s, c in py_links]})["html"]
+    eq("リンク一覧: ページの中身が CloudShell の リンク一覧.html と同じ", js_html, py_html)
+else:
+    print("※ node が無いため、リンク一覧（ツールと自動実行）の比べ合わせはスキップしました")
+
 # 実行する課題の選び方（ツールのチェックボックス）
 import run as R  # noqa: E402
 eq("チェックした課題だけ", R.choose_tasks(C.Config(auto_tasks=["userdir"]), ""), ["userdir"])
